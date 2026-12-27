@@ -240,23 +240,35 @@ impl Db {
         )? > 0)
     }
 
-    pub fn aciklandi(&self) -> Result<bool> {
-        let deger: Option<String> = self
-            .kilit()
-            .query_row(
-                "SELECT deger FROM ayarlar WHERE ad = 'sonuclar_aciklandi'",
-                [],
-                |s| s.get(0),
-            )
-            .optional()?;
-        Ok(deger.as_deref() == Some("1"))
+    fn ayar(&self, ad: &str) -> Result<Option<String>> {
+        self.kilit()
+            .query_row("SELECT deger FROM ayarlar WHERE ad = ?1", [ad], |s| {
+                s.get(0)
+            })
+            .optional()
     }
 
-    pub fn aciklandi_yaz(&self, v: bool) -> Result<()> {
+    fn ayar_yaz(&self, ad: &str, deger: &str) -> Result<()> {
         self.kilit().execute(
-            "INSERT INTO ayarlar VALUES ('sonuclar_aciklandi', ?1) ON CONFLICT(ad) DO UPDATE SET deger = ?1",
-            [if v { "1" } else { "0" }])?;
+            "INSERT INTO ayarlar VALUES (?1, ?2) ON CONFLICT(ad) DO UPDATE SET deger = ?2",
+            [ad, deger],
+        )?;
         Ok(())
+    }
+
+    pub fn aciklandi(&self) -> Result<bool> {
+        Ok(self.ayar("sonuclar_aciklandi")?.as_deref() == Some("1"))
+    }
+    pub fn aciklandi_yaz(&self, v: bool) -> Result<()> {
+        self.ayar_yaz("sonuclar_aciklandi", if v { "1" } else { "0" })
+    }
+
+    /// Yönetici hiç belirlemediyse `None`; "tarih yok" dediyse boş metin.
+    pub fn son_basvuru(&self) -> Result<Option<String>> {
+        self.ayar("son_basvuru")
+    }
+    pub fn son_basvuru_yaz(&self, v: &str) -> Result<()> {
+        self.ayar_yaz("son_basvuru", v)
     }
 
     // ---- e-posta ----

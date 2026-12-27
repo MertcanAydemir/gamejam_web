@@ -4,7 +4,7 @@ use crate::{
     COK_DENEME, Durum, Hata, OKUNAMADI, Paylasilan,
     db::{Derece, Yarisma},
     dogrula::metin,
-    govde_oku, istek_ip,
+    govde_oku, iso, istek_ip,
     sinir::Sinir,
     vt,
 };
@@ -24,6 +24,7 @@ use std::{
     sync::{Arc, Mutex, atomic::Ordering},
     time::{Duration, Instant},
 };
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const OTURUM_SURESI: Duration = Duration::from_secs(8 * 60 * 60);
 const CEREZ: &str = "playbaun_yonetim";
@@ -80,6 +81,7 @@ pub fn yollar(durum: &Arc<Durum>) -> Router<Arc<Durum>> {
             "/api/yonetim/arsiv/{id}",
             put(yarisma_guncelle).delete(yarisma_sil),
         )
+        .route("/api/yonetim/son-basvuru", put(son_basvuru))
         .route("/api/yonetim/eposta", post(eposta_gonder))
         .merge(crate::icerik::yonetici())
         .route("/api/yonetim/cikis", post(cikis))
@@ -179,6 +181,7 @@ pub(crate) fn hatali(mesaj: &'static str) -> Hata {
 async fn basvurular(State(d): Paylasilan) -> Result<Json<Value>, Hata> {
     let liste = vt(&d, |db| db.hepsi()).await?;
     Ok(Json(json!({ "aciklandi": d.aciklandi(), "acik": d.acik(),
+        "sonBasvuru": d.son_basvuru().map(iso),
         "epostaAcik": d.ayar.eposta.is_some(),
         "gonderiliyor": d.gonderiliyor.load(Ordering::SeqCst), "basvurular": liste })))
 }
@@ -224,6 +227,22 @@ async fn sonuclar(State(d): Paylasilan, govde: Bytes) -> Result<Json<Value>, Hat
     vt(&d, move |db| db.aciklandi_yaz(v)).await?;
     d.aciklandi.store(v, Ordering::SeqCst);
     Ok(Json(json!({ "aciklandi": v })))
+}
+
+/// Boş tarih, başvuruların süresiz açık kalması demektir.
+async fn son_basvuru(State(d): Paylasilan, govde: Bytes) -> Result<Json<Value>, Hata> {
+    let girdi = govde_oku(&govde)?;
+    let tarih = match girdi["tarih"].as_str().ok_or(OKUNAMADI)? {
+        "" => None,
+        v => Some(
+            OffsetDateTime::parse(v, &Rfc3339)
+                .map_err(|_| hatali("Tarih okunamadı. Gün ve saati birlikte seç."))?,
+        ),
+    };
+    let metin = tarih.map(iso).unwrap_or_default();
+    vt(&d, move |db| db.son_basvuru_yaz(&metin)).await?;
+    *d.son_basvuru.lock().unwrap_or_else(|z| z.into_inner()) = tarih;
+    Ok(Json(json!({ "tamam": true })))
 }
 
 /// Türkçe Excel'in doğrudan açabildiği biçim: noktalı virgül ayraç, ondalık virgül.

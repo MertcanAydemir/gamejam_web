@@ -12,7 +12,7 @@ Sunucu Rust ile yazıldı (Axum, Tokio, SQLite). Oyun, tarayıcıda çalışan s
 - **Geçmiş yıllar:** Önceki yarışmaların kürsüsü.
 - **Dersler:** Online dersler sırayla. YouTube videoları site içinde açılır.
 - **Fotoğraflar:** Yıllara göre etkinlik ve ödül fotoğrafları.
-- **Yönetim (`/yonetim`):** Başvuruları değerlendirme, sonuçları toplu açıklama ve e-postayla haber verme, ders, fotoğraf ve geçmiş yarışma düzenleme, Excel'e aktarma.
+- **Yönetim (`/yonetim`):** Son başvuru tarihini belirleme, başvuruları değerlendirme, sonuçları toplu açıklama ve e-postayla haber verme, ders, fotoğraf ve geçmiş yarışma düzenleme, Excel'e aktarma.
 
 ## Çalıştırma
 
@@ -34,7 +34,6 @@ Yayın sürümü: `cargo build --release`. Çıkan `target/release/gamejam_web` 
 | Ayar | Anlamı |
 | --- | --- |
 | `PORT` | Sunucu portu |
-| `SON_BASVURU` | Son başvuru anı, örneğin `2027-03-01T23:59:00+03:00`. Boşsa başvurular açık kalır. |
 | `YONETICI_SIFRESI` | `/yonetim` sayfasının şifresi, en az 10 karakter. Boşsa sayfa kapalıdır. |
 | `SMTP_SUNUCU`, `SMTP_PORT`, `SMTP_KULLANICI`, `SMTP_SIFRE` | E-posta sunucusu. `SMTP_SUNUCU` boşsa e-posta gönderilmez. |
 | `EPOSTA_GONDEREN` | Gönderen, örneğin `'PLAYBAÜN <jam@ornek.com>'` |

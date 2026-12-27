@@ -304,6 +304,7 @@ async fn yonetim_girissiz_kapali() {
         ("PUT", "arsiv/1"),
         ("DELETE", "arsiv/1"),
         ("POST", "eposta"),
+        ("PUT", "son-basvuru"),
         ("POST", "dersler"),
         ("DELETE", "dersler/1"),
         ("POST", "fotograflar?yil=2024&aciklama=a"),
@@ -592,4 +593,40 @@ async fn eposta_ayarsiz_gonderilmez() {
     let app = site(60);
     let c = giris(&app).await;
     assert_eq!(yonet(&app, "POST", "eposta", None, &c).await.0, 422);
+}
+
+#[tokio::test]
+async fn son_basvuruyu_yonetici_belirler() {
+    let app = site(60);
+    let c = giris(&app).await;
+    let yaz = async |tarih: &str| {
+        yonet(
+            &app,
+            "PUT",
+            "son-basvuru",
+            Some(json!({ "tarih": tarih })),
+            &c,
+        )
+        .await
+        .0
+    };
+    let jam = async || iste(&app, "GET", "/api/jam", None, "").await.1;
+    assert_eq!(yaz("yarın").await, 422);
+    assert_eq!(
+        (&jam().await["acik"], &jam().await["sonBasvuru"]),
+        (&json!(true), &Value::Null)
+    );
+    assert_eq!(yaz("2020-01-01T00:00:00+03:00").await, 200);
+    assert_eq!(
+        (&jam().await["acik"], &jam().await["sonBasvuru"]),
+        (&json!(false), &json!("2019-12-31T21:00:00Z"))
+    );
+    assert_eq!(iste(&app, "POST", YENI, Some(ornek()), "").await.0, 403);
+    assert_eq!(yaz("2100-01-01T00:00:00Z").await, 200);
+    assert_eq!(iste(&app, "POST", YENI, Some(ornek()), "").await.0, 201);
+    assert_eq!(yaz("").await, 200);
+    assert_eq!(
+        (&jam().await["acik"], &jam().await["sonBasvuru"]),
+        (&json!(true), &Value::Null)
+    );
 }

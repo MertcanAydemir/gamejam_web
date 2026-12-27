@@ -82,6 +82,11 @@ function ciz() {
       `${kabul.length} kabul, ${say('yedek')} yedek, ${say('ret')} ret görünür olacak ve yeni başvurular kapanacak.${bekleyen ? ` ${bekleyen} kişi "kararın henüz verilmedi" yazısını görecek.` : ''}`,
       'Sonuçları açıkla', () => acikla(true, veri.epostaAcik && habersiz.length && kutu.checked),
       veri.epostaAcik && habersiz.length ? el('label', { class: 'kutu' }, kutu, `Karar verilen ${habersiz.length} kişiye e-posta da gönder`) : null) }, 'Sonuçları açıkla')])));
+  const son = veri.sonBasvuru && new Date(veri.sonBasvuru), doldu = son && son <= Date.now();
+  $('tarih').replaceChildren(
+    el('p', {}, el('b', {}, 'Son başvuru: '), son ? tarihYaz(son) : 'Belirlenmedi',
+      veri.aciklandi ? '. Sonuçlar açıklandığı için başvurular kapalı.' : doldu ? '. Süre doldu, başvurular kapalı.' : son ? '. Başvurular açık.' : '. Başvurular açık, sitede geri sayım görünmüyor.'),
+    el('button', { onclick: tarihSor }, son ? 'Tarihi değiştir' : 'Tarih belirle'));
   clearTimeout(tazele);
   if (veri.gonderiliyor) tazele = setTimeout(() => !$('basvurular').hidden && !$('panel').hidden && yukle(), 2000);
 
@@ -142,6 +147,19 @@ async function kaydet(b, karar, not, ilerle) {
   // Karardan sonra listede sıradaki bekleyen başvuruya geçilir.
   if (ilerle) secili = [...sira.slice(yer + 1), ...sira.slice(0, Math.max(yer, 0))].find((x) => x.karar === 'bekliyor')?.id ?? b.id;
   await yukle();
+}
+const tarihYaz = (t) => t.toLocaleString('tr', { dateStyle: 'long', timeStyle: 'short' });
+// datetime-local yerel saat ister
+const yerelTarih = (v) => (v ? new Date(new Date(v) - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
+function tarihSor() {
+  const g = el('input', { type: 'datetime-local' }); g.value = yerelTarih(veri.sonBasvuru);
+  sor('Son başvuru tarihi', 'Bu andan sonra yeni başvuru alınmaz ve kayıtlar değiştirilemez. Boş bırakırsan başvurular süresiz açık kalır.', 'Tarihi kaydet', async () => {
+    if (g.validity.badInput) return 'Gün ve saati birlikte seç.';
+    const { tamam, veri: v } = await cagir('PUT', 'son-basvuru', { tarih: g.value ? new Date(g.value).toISOString() : '' });
+    if (!tamam) return v.mesaj;
+    await yukle(); bildir(g.value ? 'Son başvuru tarihi kaydedildi' : 'Son başvuru tarihi kaldırıldı');
+  }, el('label', { class: 'tarih-alan' }, 'Gün ve saat', g));
+  g.focus();
 }
 async function postala() {
   const { tamam, veri: v } = await cagir('POST', 'eposta');
@@ -229,8 +247,7 @@ async function derslerCiz(ders) {
 function dersForm(d) {
   const alan = (etiket, ad, deger, ek = {}) => { const g = el('input', { name: ad, ...ek }); g.value = deger ?? ''; return el('label', {}, etiket, g); };
   const hata = el('p', { class: 'hata', role: 'alert' });
-  // datetime-local yerel saat ister
-  const yerel = d.tarih ? new Date(new Date(d.tarih) - new Date(d.tarih).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+  const yerel = yerelTarih(d.tarih);
   return el('form', { class: 'arsiv-form', novalidate: true, async onsubmit(e) {
     e.preventDefault();
     const g = Object.fromEntries(new FormData(e.currentTarget));

@@ -31,6 +31,9 @@ header span{margin-left:auto;display:flex;align-items:center;gap:8px}
 section{padding:22px 24px 60px;max-width:1500px;margin:auto}
 
 #durum{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;padding:16px 20px;background:#DEDAF7;margin-bottom:18px}
+#tarih{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding:0 20px 16px;margin-bottom:18px;border-bottom:2px solid var(--cizgi)}
+#tarih p{margin:0}
+.tarih-alan{display:grid;gap:5px;margin-bottom:16px}
 #durum.acik{background:var(--kabul)}
 #durum h2{font-size:21px}#durum p{margin:2px 0 0}
 .suzgec{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}

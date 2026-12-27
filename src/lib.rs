@@ -23,7 +23,7 @@ use sinir::Sinir;
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -36,6 +36,7 @@ struct Dosyalar;
 
 pub struct Ayar {
     pub db: Db,
+    /// Yönetici sayfadan tarih girene kadar geçerli olan ilk değer
     pub son_basvuru: Option<OffsetDateTime>,
     /// Sitenin önündeki ters vekil sayısı
     pub vekil: usize,
@@ -53,6 +54,7 @@ struct Durum {
     sinir: Sinir,
     /// Veritabanındaki ayarın bellekteki kopyası
     aciklandi: AtomicBool,
+    son_basvuru: Mutex<Option<OffsetDateTime>>,
     oturumlar: yonetim::Oturumlar,
     /// Sonuç e-postaları şu an gidiyor mu
     gonderiliyor: AtomicBool,
@@ -60,6 +62,9 @@ struct Durum {
 type Paylasilan = State<Arc<Durum>>;
 
 impl Durum {
+    fn son_basvuru(&self) -> Option<OffsetDateTime> {
+        *self.son_basvuru.lock().unwrap_or_else(|z| z.into_inner())
+    }
     fn aciklandi(&self) -> bool {
         self.aciklandi.load(Ordering::SeqCst)
     }
@@ -67,8 +72,7 @@ impl Durum {
     fn acik(&self) -> bool {
         !self.aciklandi()
             && self
-                .ayar
-                .son_basvuru
+                .son_basvuru()
                 .is_none_or(|son| (self.ayar.simdi)() < son)
     }
     fn an(&self) -> String {
@@ -89,6 +93,10 @@ pub fn uygulama(ayar: Ayar) -> rusqlite::Result<Router> {
     let durum = Arc::new(Durum {
         sinir: Sinir::yeni(ayar.limit),
         aciklandi: AtomicBool::new(ayar.db.aciklandi()?),
+        son_basvuru: Mutex::new(match ayar.db.son_basvuru()? {
+            Some(v) => OffsetDateTime::parse(&v, &Rfc3339).ok(),
+            None => ayar.son_basvuru,
+        }),
         oturumlar: yonetim::Oturumlar::yeni(),
         gonderiliyor: AtomicBool::new(false),
         ayar,
@@ -167,7 +175,7 @@ async fn jam(State(d): Paylasilan) -> Json<Value> {
     Json(json!({
         "acik": d.acik(),
         "aciklandi": d.aciklandi(),
-        "sonBasvuru": d.ayar.son_basvuru.map(iso),
+        "sonBasvuru": d.son_basvuru().map(iso),
         "sunucuSaati": d.an(),
     }))
 }
