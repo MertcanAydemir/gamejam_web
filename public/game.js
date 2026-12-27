@@ -1,10 +1,24 @@
 // Oyun dünyası. Mantıksal yükseklik her zaman 720; genişlik ekrana göre değişir.
 const Y = 720, ZEMIN = 600, BLOK = 56, BLOK_Y = 384;
 const HIZ = 310, YERCEKIMI = 2400, ZIPLAMA = 870, ADIM = 1 / 60;
-const BLOK_X = { ad: 700, eposta: 1040, okul: 1500, gno: 1840, github: 2200, rol: 2620 };
-const BORU = { x: 3000, y: 496, w: 112, h: 104 };
-const BAYRAK = 3340, SON = 3620, BASLANGIC = 480;
-const CUKURLAR = [[1230, 1340], [2380, 2490]];
+const BOLUMLER = {
+  kayit: {
+    baslangic: 480, son: 3620, bayrak: 3340,
+    bloklar: { ad: 700, eposta: 1040, okul: 1500, gno: 1840, github: 2200, rol: 2620 },
+    boru: { x: 3000, y: 496, w: 112, h: 104 },
+    cukurlar: [[1230, 1340], [2380, 2490]],
+    coinler: [[860, 500], [900, 470], [940, 500], [1250, 440], [1285, 415], [1320, 440], [1680, 500], [1720, 500],
+      [2030, 500], [2070, 470], [2400, 440], [2435, 415], [2470, 440], [2840, 500], [2880, 500], [3036, 400], [3076, 400]],
+    bocekler: [{ x: 1660, sol: 1580, sag: 1790 }, { x: 2800, sol: 2700, sag: 2940 }],
+  },
+  // Sonuç bölümü: bloğa vurunca kalenin kapısı karara göre davranır.
+  sonuc: {
+    baslangic: 420, son: 1720, kale: 1060,
+    bloklar: { sonuc: 760 }, cukurlar: [],
+    coinler: [[560, 500], [600, 470], [640, 500]], bocekler: [],
+  },
+};
+const KAPI_W = 104, KALE_W = 400;
 
 const KAHRAMAN = [
   [7, 0, 2, 2, '#FF5DA2'], [7, 2, 2, 1, '#F4F1FF'], [3, 3, 10, 7, '#F4F1FF'], [4, 4, 8, 5, '#1B1840'],
@@ -24,21 +38,21 @@ export function oyunKur(canvas, duraklar, olay) {
   let olcek = 1, dpr = 1, W = 1280, kam = 0, an = 0, artik = 0, onceki = 0;
   let calisiyor = false, baslikta = true, tamam = new Set(), kutlama = 0;
   const tus = { sol: false, sag: false, zipla: false, asagi: false };
-  const o = { x: BASLANGIC, y: ZEMIN - 60, w: 44, h: 60, vx: 0, vy: 0, yerde: true, yon: 1, sarsinti: 0, boruda: false };
+  const o = { x: 480, y: ZEMIN - 60, w: 44, h: 60, vx: 0, vy: 0, yerde: true, yon: 1, sarsinti: 0, boruda: false };
   let ziplaIstek = 0;
-  const bloklar = Object.entries(BLOK_X).map(([id, x]) => ({ id, x, y: BLOK_Y, w: BLOK, h: BLOK, vurus: 0 }));
-  const katilar = [...bloklar, BORU];
-  let coinler, bocekler, parcalar = [];
+  let B, bloklar, katilar, coinler, bocekler, parcalar = [];
+  let gizli = false, final = null; // final: { karar, t, bitince }
 
-  const sifirla = () => {
-    coinler = [[860, 500], [900, 470], [940, 500], [1250, 440], [1285, 415], [1320, 440], [1680, 500], [1720, 500],
-      [2030, 500], [2070, 470], [2400, 440], [2435, 415], [2470, 440], [2840, 500], [2880, 500], [3036, 400], [3076, 400]]
-      .map(([x, y]) => ({ x, y }));
-    bocekler = [{ x: 1660, sol: 1580, sag: 1790 }, { x: 2800, sol: 2700, sag: 2940 }]
-      .map((b) => ({ ...b, y: ZEMIN - 44, w: 44, h: 44, vx: 70, ezik: 0 }));
-    Object.assign(o, { x: BASLANGIC, y: ZEMIN - o.h, vx: 0, vy: 0, yerde: true, yon: 1, sarsinti: 0 });
+  const yukle = (ad) => {
+    B = BOLUMLER[ad];
+    bloklar = Object.entries(B.bloklar).map(([id, x]) => ({ id, x, y: BLOK_Y, w: BLOK, h: BLOK, vurus: 0 }));
+    katilar = B.boru ? [...bloklar, B.boru] : bloklar;
+    coinler = B.coinler.map(([x, y]) => ({ x, y }));
+    bocekler = B.bocekler.map((b) => ({ ...b, y: ZEMIN - 44, w: 44, h: 44, vx: 70, ezik: 0 }));
+    Object.assign(o, { x: B.baslangic, y: ZEMIN - o.h, vx: 0, vy: 0, yerde: true, yon: 1, sarsinti: 0, boruda: false });
+    final = null; gizli = false; kutlama = 0; kam = kamHedef();
   };
-  sifirla();
+  const kapiOrta = () => B.kale + KALE_W / 2;
 
   const boyutla = () => {
     dpr = Math.min(devicePixelRatio || 1, 2);
@@ -49,7 +63,7 @@ export function oyunKur(canvas, duraklar, olay) {
     kam = kamHedef();
     ciz();
   };
-  const kamHedef = () => Math.max(0, Math.min(SON - W, o.x + o.w / 2 - W / 2));
+  const kamHedef = () => Math.max(0, Math.min(B.son - W, o.x + o.w / 2 - W / 2));
   const carpar = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   const birak = () => { for (const k in tus) tus[k] = false; o.vx = 0; ziplaIstek = 0; };
 
@@ -60,6 +74,16 @@ export function oyunKur(canvas, duraklar, olay) {
     for (const p of parcalar) { p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
     if (!calisiyor) return;
 
+    if (final) {
+      final.t += dt;
+      // Kabul: kapı açılır, kahraman yürüyüp içeri girer.
+      tus.sag = final.karar === 'kabul' && final.t > 0.9 && !gizli;
+      if (tus.sag && o.x + o.w / 2 >= kapiOrta()) { gizli = true; final.t = 9; }
+      if (gizli ? final.t > 9.5 : final.t > (final.karar === 'kabul' ? 8 : 1.4)) {
+        const f = final.bitince; durdur(); if (f) { final.bitince = null; f(); }
+        return;
+      }
+    }
     ziplaIstek = Math.max(0, ziplaIstek - dt);
     o.sarsinti = Math.max(0, o.sarsinti - dt);
     if (o.sarsinti < 0.7) {
@@ -70,21 +94,21 @@ export function oyunKur(canvas, duraklar, olay) {
     if (!tus.zipla && o.vy < -340 && !o.sarsinti) o.vy = -340; // kısa basış, kısa zıplama
     o.vy = Math.min(o.vy + YERCEKIMI * dt, 1100);
 
-    o.x = Math.max(0, Math.min(SON - o.w, o.x + o.vx * dt));
+    o.x = Math.max(0, Math.min((B.kale && !final ? kapiOrta() - KAPI_W / 2 : B.son) - o.w, o.x + o.vx * dt));
     for (const k of katilar) if (carpar(o, k)) o.x = o.vx > 0 ? k.x - o.w : k.x + k.w;
     const altOnce = o.y + o.h;
     o.y += o.vy * dt;
     o.yerde = false; o.boruda = false;
     let vurulan = null;
     for (const k of katilar) if (carpar(o, k)) {
-      if (o.vy > 0) { o.y = k.y - o.h; o.vy = 0; o.yerde = true; o.boruda = k === BORU; }
+      if (o.vy > 0) { o.y = k.y - o.h; o.vy = 0; o.yerde = true; o.boruda = k === B.boru; }
       else { o.y = k.y + k.h; o.vy = 60; if (k.id) vurulan = k; }
     }
     const orta = o.x + o.w / 2;
-    const cukurda = CUKURLAR.some(([a, b]) => orta > a && orta < b);
+    const cukurda = B.cukurlar.some(([a, b]) => orta > a && orta < b);
     if (!cukurda && o.vy >= 0 && o.y + o.h >= ZEMIN && altOnce <= ZEMIN + 14) { o.y = ZEMIN - o.h; o.vy = 0; o.yerde = true; }
     if (o.y > Y + 80) {
-      const [a] = CUKURLAR.filter(([a]) => a < orta + 60).at(-1);
+      const [a] = B.cukurlar.filter(([a]) => a < orta + 60).at(-1);
       Object.assign(o, { x: a - 130, y: 300, vx: 0, vy: 0, sarsinti: 0.7 });
       olay.ses('dus');
     }
@@ -108,7 +132,7 @@ export function oyunKur(canvas, duraklar, olay) {
       sac(vurulan.x + 28, vurulan.y, '#FFC83D', 6);
       olay.ses('blok'); durdur(); olay.durak(vurulan.id);
     } else if (o.boruda && tus.asagi) { olay.ses('boru'); durdur(); olay.durak('takim'); }
-    else if (orta > BAYRAK) { durdur(); olay.bayrak(); }
+    else if (orta > B.bayrak) { durdur(); olay.bayrak(); }
     olay.boruda(o.boruda);
   }
 
@@ -136,6 +160,33 @@ export function oyunKur(canvas, duraklar, olay) {
     c.ellipse((x + w / 2) * olcek, ZEMIN * olcek, (w / 2) * olcek, h * olcek, 0, Math.PI, 0); c.fill();
   };
 
+  function kaleCiz() {
+    const x = B.kale - kam, karar = final?.karar, orta = x + KALE_W / 2;
+    const ac = karar === 'kabul' ? Math.min(1, final.t / 0.8) : 0;
+    const isik = !final ? '#1B1840' : karar === 'kabul' ? '#3DDC84' : karar === 'ret' ? '#1B1840' : '#FFC83D';
+    const tas = '#8A84E0', koyu = '#5752B4';
+    // kuleler ve gövde
+    for (const [a, w, y] of [[0, 96, 270], [KALE_W - 96, 96, 270], [96, KALE_W - 192, 350]]) {
+      r(x + a, y, w, ZEMIN - y, tas);
+      for (let i = 0; i < w; i += 32) r(x + a + i, y - 20, 18, 20, tas);
+      r(x + a, y + 14, w, 8, koyu);
+    }
+    r(x + 88, 350, 8, 250, koyu); r(x + KALE_W - 96, 350, 8, 250, koyu);
+    for (const [a, y] of [[30, 330], [KALE_W - 66, 330]]) { r(x + a - 4, y - 4, 44, 60, koyu); r(x + a, y, 36, 52, isik); }
+    // kapı: açıldıkça yukarı kalkar
+    const kx = orta - KAPI_W / 2, ky = ZEMIN - 130;
+    r(kx - 10, ky - 10, KAPI_W + 20, 140, koyu); r(kx, ky, KAPI_W, 130, ac ? '#FFF3D6' : '#1B1840');
+    const h = 130 * (1 - ac);
+    if (h > 1) {
+      r(kx, ky, KAPI_W, h, '#7A4A30');
+      for (let i = 0; i < KAPI_W; i += 26) r(kx + i, ky, 4, h, '#3E1F10');
+      if (h > 70) r(kx + KAPI_W - 24, ky + h - 62, 10, 10, '#FFC83D');
+    }
+    // sancak
+    r(orta - 3, 200, 6, 130, '#F4F1FF');
+    r(orta + 3, 270 - 66 * ac, 60, 38, karar === 'kabul' ? '#3DDC84' : '#FF5DA2');
+  }
+
   function ciz() {
     r(0, 0, W, Y, '#2E2A6B');
     for (let i = 0; i < 60; i++) {
@@ -150,7 +201,7 @@ export function oyunKur(canvas, duraklar, olay) {
 
     // zemin
     let bas = 0;
-    for (const [a, b] of [...CUKURLAR, [SON, SON]]) {
+    for (const [a, b] of [...B.cukurlar, [B.son, B.son]]) {
       const x0 = Math.max(bas - kam, 0), x1 = Math.min(a - kam, W);
       if (x1 > x0) {
         r(x0, ZEMIN, x1 - x0, Y - ZEMIN, '#C8642E');
@@ -165,7 +216,7 @@ export function oyunKur(canvas, duraklar, olay) {
       bas = b;
     }
 
-    for (const m of coinler) {
+    if (!gizli) for (const m of coinler) {
       const x = m.x - kam, y = m.y + (sakin.matches ? 0 : Math.sin(an * 4 + m.x) * 3);
       if (x < -30 || x > W) continue;
       r(x + 3, y, 14, 28, '#8C3B1E'); r(x, y + 4, 20, 20, '#8C3B1E'); r(x + 3, y + 4, 14, 20, '#FFC83D'); r(x + 6, y + 8, 4, 12, '#FFF3D6');
@@ -178,21 +229,22 @@ export function oyunKur(canvas, duraklar, olay) {
       r(x + 4, y + 4, 48, 48, ok ? '#7A4A30' : '#E0A020');
       if (!ok) r(x + 4, y + 4, 43, 43, '#FFC83D');
       yazi(ok ? 'OK' : '?', x + (ok ? 29 : 28), y + (ok ? 34 : 38), ok ? 12 : 22, ok ? '#FFC83D' : '#8C3B1E');
-      yazi(etiket[b.id], x + 28, BLOK_Y - 18, 11, ok ? '#3DDC84' : '#C9C5F2');
+      yazi(etiket[b.id] ?? 'SONUÇ', x + 28, BLOK_Y - 18, 11, ok ? '#3DDC84' : '#C9C5F2');
     }
 
-    // boru
-    const bx = BORU.x - kam;
+    if (B.boru) {
+    const bx = B.boru.x - kam;
     r(bx + 8, 528, 96, 72, '#12573A'); r(bx + 12, 528, 88, 72, '#2FB86C'); r(bx + 20, 532, 12, 68, '#6BF0A6');
     r(bx, 496, 112, 36, '#12573A'); r(bx + 4, 500, 104, 28, '#3DDC84'); r(bx + 14, 500, 12, 28, '#A5F8C9');
     if (o.boruda && calisiyor) yazi('↓ İLE GİR', bx + 56, 352, 11, '#FFC83D');
     else yazi(etiket.takim, bx + 56, 478, 11, tamam.has('takim') ? '#3DDC84' : '#C9C5F2');
 
-    // bayrak
-    const f = BAYRAK + 30 - kam, fy = kutlama ? 310 : 540;
+    const f = B.bayrak + 30 - kam, fy = kutlama ? 310 : 540;
     r(f - 5, 284, 16, 16, '#FFC83D'); r(f, 298, 6, 302, '#F4F1FF');
     r(f + 6, fy, 64, 40, '#FF5DA2'); yazi('1-1', f + 39, fy + 26, 11, '#1B1840');
     yazi('KAYDI TAMAMLA', f + 3, 262, 11, '#FFC83D');
+    }
+    if (B.kale) kaleCiz();
 
     for (const b of bocekler) {
       if (b.ezik) { r(b.x - kam, ZEMIN - 10, 44, 10, '#B05CFF'); continue; }
@@ -202,7 +254,7 @@ export function oyunKur(canvas, duraklar, olay) {
     }
 
     // kahraman
-    if (!(o.sarsinti && Math.floor(an * 14) % 2)) {
+    if (!gizli && !(o.sarsinti && Math.floor(an * 14) % 2)) {
       const x = o.x - 10 - kam, y = o.y - 4, ters = o.yon < 0;
       resim(KAHRAMAN, x, y, 64, ters);
       const yuru = o.yerde && o.vx ? Math.floor(an * 10) % 2 : 0, hava = !o.yerde;
@@ -226,20 +278,24 @@ export function oyunKur(canvas, duraklar, olay) {
   }
 
   function durdur() { calisiyor = false; birak(); }
+  yukle('kayit');
   addEventListener('resize', boyutla);
   addEventListener('blur', birak);
   boyutla();
   document.fonts.load('12px "Press Start 2P"').finally(() => requestAnimationFrame((z) => { onceki = z; dongu(z); }));
 
   return {
-    sifirla, durdur,
+    yukle, durdur,
+    gizle(v) { gizli = v; },
+    // Kararı sahnede oynatır, bitince haber verir.
+    finaliOynat(karar, bitince) { birak(); final = { karar, t: 0, bitince }; calisiyor = true; if (karar === 'kabul') kutlama = 5; },
     // Başlık ekranında bloklar düğmelerin arkasında kalmasın diye çizilmez.
     baslikta(v) { baslikta = v; },
     surdur() { calisiyor = true; },
     // Bayraktan ayrılınca kahraman geri çekilir, yoksa pencere hemen yeniden açılır.
-    geriCek() { if (o.x + o.w / 2 > BAYRAK - 40) o.x = BAYRAK - 120; },
+    geriCek() { if (B.bayrak && o.x + o.w / 2 > B.bayrak - 40) o.x = B.bayrak - 120; },
     bas(k, acik) {
-      if (!calisiyor) return;
+      if (!calisiyor || final) return;
       if (k === 'zipla' && acik && !tus.zipla) ziplaIstek = 0.12;
       tus[k] = acik;
     },

@@ -9,14 +9,18 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use time::OffsetDateTime;
 use tower::ServiceExt;
 
+const SIFRE: &str = "deneme-sifresi-1";
+
 fn site(limit: u32) -> Router {
     uygulama(Ayar {
         db: Db::bellekte().unwrap(),
         son_basvuru: None,
         vekil: 0,
         limit,
+        yonetici_sifresi: Some(SIFRE.into()),
         simdi: OffsetDateTime::now_utc,
     })
+    .unwrap()
 }
 
 fn ornek() -> Value {
@@ -172,9 +176,11 @@ async fn sure_dolunca_kapanir_okuma_acik_kalir() {
         db: Db::bellekte().unwrap(),
         vekil: 0,
         limit: 60,
+        yonetici_sifresi: None,
         son_basvuru: Some(OffsetDateTime::from_unix_timestamp(2_000).unwrap()),
         simdi: || OffsetDateTime::from_unix_timestamp(AN.load(Ordering::SeqCst)).unwrap(),
-    });
+    })
+    .unwrap();
     let (_, v) = iste(&app, "POST", YENI, Some(ornek()), "").await;
     let kod = v["kod"].as_str().unwrap();
     AN.store(2_000, Ordering::SeqCst);
@@ -245,4 +251,245 @@ async fn site_dosyalari() {
         .await
         .unwrap();
     assert_eq!(c.status(), 304);
+}
+
+// ---- yönetim ----
+
+async fn yonet(
+    app: &Router,
+    yontem: &str,
+    yol: &str,
+    govde: Option<Value>,
+    cerez: &str,
+) -> (StatusCode, Value) {
+    let istek = Request::builder()
+        .method(yontem)
+        .uri(format!("/api/yonetim/{yol}"))
+        .header("cookie", cerez)
+        .header("x-yonetim", "1")
+        .body(govde.map_or(Body::empty(), |g| Body::from(g.to_string())))
+        .unwrap();
+    let c = app.clone().oneshot(istek).await.unwrap();
+    let durum = c.status();
+    let b = to_bytes(c.into_body(), 1 << 20).await.unwrap();
+    (
+        durum,
+        serde_json::from_slice(&b)
+            .unwrap_or_else(|_| String::from_utf8_lossy(&b).into_owned().into()),
+    )
+}
+
+async fn giris(app: &Router) -> String {
+    let istek = Request::post("/api/yonetim/giris")
+        .body(Body::from(json!({ "sifre": SIFRE }).to_string()))
+        .unwrap();
+    let c = app.clone().oneshot(istek).await.unwrap();
+    assert_eq!(c.status(), 200);
+    let cerez = c.headers()["set-cookie"].to_str().unwrap().to_owned();
+    assert!(cerez.contains("HttpOnly") && cerez.contains("SameSite=Strict"));
+    cerez.split(';').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn yonetim_girissiz_kapali() {
+    let app = site(60);
+    for (y, yol) in [
+        ("GET", "basvurular"),
+        ("GET", "basvurular.csv"),
+        ("PUT", "basvurular/1"),
+        ("PUT", "sonuclar"),
+        ("POST", "arsiv"),
+        ("PUT", "arsiv/1"),
+        ("DELETE", "arsiv/1"),
+    ] {
+        for cerez in ["", "playbaun_yonetim=", "playbaun_yonetim=abc"] {
+            assert_eq!(
+                yonet(&app, y, yol, Some(json!({})), cerez).await.0,
+                401,
+                "{y} {yol}"
+            );
+        }
+    }
+    for _ in 0..10 {
+        assert_eq!(
+            yonet(
+                &app,
+                "POST",
+                "giris",
+                Some(json!({ "sifre": "yanlis" })),
+                ""
+            )
+            .await
+            .0,
+            403
+        );
+    }
+    assert_eq!(
+        yonet(&app, "POST", "giris", Some(json!({ "sifre": SIFRE })), "")
+            .await
+            .0,
+        429
+    );
+}
+
+#[tokio::test]
+async fn cikis_ve_ozel_baslik() {
+    let app = site(60);
+    let c = giris(&app).await;
+    let basliksiz = Request::put("/api/yonetim/sonuclar")
+        .header("cookie", &c)
+        .body(Body::from("{\"aciklandi\":true}"))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(basliksiz).await.unwrap().status(), 403);
+    assert_eq!(yonet(&app, "POST", "cikis", None, &c).await.0, 200);
+    assert_eq!(yonet(&app, "GET", "basvurular", None, &c).await.0, 401);
+}
+
+#[tokio::test]
+async fn karar_aciklanana_kadar_gizli_sonra_teyit() {
+    let app = site(60);
+    let c = giris(&app).await;
+    let (_, v) = iste(&app, "POST", YENI, Some(ornek()), "").await;
+    let kod = v["kod"].as_str().unwrap();
+    let teyit = "/api/basvurular/benim/teyit";
+    assert_eq!(
+        yonet(
+            &app,
+            "PUT",
+            "basvurular/1",
+            Some(json!({ "karar": "belki" })),
+            &c
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        yonet(
+            &app,
+            "PUT",
+            "basvurular/9",
+            Some(json!({ "karar": "kabul" })),
+            &c
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        yonet(
+            &app,
+            "PUT",
+            "basvurular/1",
+            Some(json!({ "karar": "kabul", "not": "gizli not" })),
+            &c
+        )
+        .await
+        .0,
+        200
+    );
+
+    let (_, v) = iste(&app, "GET", BENIM, None, kod).await;
+    assert_eq!(v["sonuc"], Value::Null);
+    assert!(!v.to_string().contains("kabul") && !v.to_string().contains("gizli"));
+    assert_eq!(
+        iste(&app, "PUT", teyit, Some(json!({ "geliyor": true })), kod)
+            .await
+            .0,
+        403
+    );
+
+    // karardan sonra düzenleme yöneticiye işaretlenir
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    assert_eq!(
+        iste(&app, "PUT", BENIM, Some(degisik("gno", "2".into())), kod)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        yonet(&app, "GET", "basvurular", None, &c).await.1["basvurular"][0]["sonradanDegisti"],
+        true
+    );
+
+    assert_eq!(
+        yonet(
+            &app,
+            "PUT",
+            "sonuclar",
+            Some(json!({ "aciklandi": true })),
+            &c
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, v) = iste(&app, "GET", BENIM, None, kod).await;
+    assert_eq!((&v["sonuc"], &v["acik"]), (&json!("kabul"), &json!(false)));
+    assert!(!v.to_string().contains("gizli"));
+    assert_eq!(iste(&app, "PUT", BENIM, Some(ornek()), kod).await.0, 403);
+    assert_eq!(
+        iste(&app, "PUT", teyit, Some(json!({ "geliyor": true })), kod)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        yonet(&app, "GET", "basvurular", None, &c).await.1["basvurular"][0]["teyit"],
+        "geliyor"
+    );
+
+    // karar değişirse teyit düşer
+    yonet(
+        &app,
+        "PUT",
+        "basvurular/1",
+        Some(json!({ "karar": "yedek" })),
+        &c,
+    )
+    .await;
+    let (_, v) = iste(&app, "GET", BENIM, None, kod).await;
+    assert_eq!((&v["sonuc"], &v["teyit"]), (&json!("yedek"), &json!("")));
+    assert_eq!(
+        iste(&app, "PUT", teyit, Some(json!({ "geliyor": true })), kod)
+            .await
+            .0,
+        403
+    );
+    let (_, csv) = yonet(&app, "GET", "basvurular.csv", None, &c).await;
+    assert!(csv.as_str().unwrap().contains("\"Deneme Kişi\""));
+}
+
+#[tokio::test]
+async fn arsiv_eklenir_duzenlenir_silinir() {
+    let app = site(60);
+    let c = giris(&app).await;
+    let y = json!({ "yil": 2024, "ad": "Deneme Jam", "tema": "Zaman", "dereceler": [
+        { "takim": "A", "oyun": "Bir", "baglanti": "https://ornek.com" }, { "takim": "B", "oyun": "İki" }] });
+    assert_eq!(
+        yonet(&app, "POST", "arsiv", Some(y.clone()), &c).await.0,
+        200
+    );
+    let mut kotu = y.clone();
+    kotu["dereceler"][0]["baglanti"] = "javascript:alert(1)".into();
+    assert_eq!(yonet(&app, "POST", "arsiv", Some(kotu), &c).await.0, 422);
+    let mut yeni = y;
+    yeni["dereceler"] = json!([{ "takim": "C", "oyun": "Üç" }]);
+    assert_eq!(
+        yonet(&app, "PUT", "arsiv/1", Some(yeni.clone()), &c)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(yonet(&app, "PUT", "arsiv/7", Some(yeni), &c).await.0, 404);
+    let (_, liste) = iste(&app, "GET", "/api/arsiv", None, "").await;
+    assert_eq!(
+        (liste.as_array().unwrap().len(), &liste[0]["dereceler"]),
+        (
+            1,
+            &json!([{ "sira": 1, "takim": "C", "oyun": "Üç", "baglanti": "" }])
+        )
+    );
+    assert_eq!(yonet(&app, "DELETE", "arsiv/1", None, &c).await.0, 200);
+    assert_eq!(iste(&app, "GET", "/api/arsiv", None, "").await.1, json!([]));
 }

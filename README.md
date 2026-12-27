@@ -4,6 +4,13 @@ Game Jam kayıt sitesi. Başvuru, tarayıcıda oynanan bir platform oyunu bölü
 
 Sunucu Rust ile yazıldı (Axum, Tokio, SQLite). Oyun, tarayıcıda çalışan sade JavaScript'tir; Node.js ve derleme adımı gerekmez.
 
+## Ekranlar
+
+- **Kayıt (1-1):** Başvuru bölümü.
+- **Sonuç (1-2):** Sonuçlar açıklanınca başvuran kayıt koduyla girer, bloğa vurur; kabul edildiyse kalenin kapısı açılır ve katılıp katılmayacağını bildirir.
+- **Geçmiş yıllar:** Önceki yarışmaların kürsüsü.
+- **Yönetim (`/yonetim`):** Başvuruları değerlendirme, sonuçları toplu açıklama, geçmiş yarışmaları düzenleme, Excel'e aktarma.
+
 ## Çalıştırma
 
 [Rust](https://rustup.rs) gerekir. Windows'ta kurulum sırasında istenen Visual Studio C++ Build Tools da kurulmalı.
@@ -25,6 +32,7 @@ Yayın sürümü: `cargo build --release`. Çıkan `target/release/gamejam_web` 
 | --- | --- |
 | `PORT` | Sunucu portu |
 | `SON_BASVURU` | Son başvuru anı, örneğin `2027-03-01T23:59:00+03:00`. Boşsa başvurular açık kalır. |
+| `YONETICI_SIFRESI` | `/yonetim` sayfasının şifresi, en az 10 karakter. Boşsa sayfa kapalıdır. |
 | `VERITABANI` | SQLite dosyasının yeri |
 | `VEKIL_SAYISI` | Sitenin önündeki ters vekil sayısı |
 
@@ -35,8 +43,10 @@ Yayın sürümü: `cargo build --release`. Çıkan `target/release/gamejam_web` 
 | `public/fields.js` | Sorular ve tarayıcıdaki anında kontroller |
 | `public/game.js` | Oyun dünyası, fizik ve çizim |
 | `public/app.js` | Pencereler, form ve sunucuyla konuşma |
+| `public/yonetim.*` | Yönetici sayfası |
 | `src/main.rs` | Ayarları okur, sunucuyu başlatır |
 | `src/lib.rs` | API, güvenlik başlıkları, site dosyaları |
+| `src/yonetim.rs` | Yönetici girişi, kararlar, sonuç açıklama, arşiv |
 | `src/dogrula.rs` | Başvuru kuralları (son söz burada) |
 | `src/db.rs` | Veritabanı |
 | `src/sinir.rs` | IP başına istek sınırı |
@@ -49,5 +59,8 @@ Yayın sürümü: `cargo build --release`. Çıkan `target/release/gamejam_web` 
 | `POST /api/basvurular` | Yeni kayıt açar, kayıt kodunu bir kez döndürür |
 | `GET /api/basvurular/benim` | `X-Kayit-Kodu` başlığındaki kodla kaydı getirir |
 | `PUT /api/basvurular/benim` | Aynı kodla kaydı günceller; süre dolunca kapanır |
+| `PUT /api/basvurular/benim/teyit` | Kabul edilen kişi katılımını bildirir |
+| `GET /api/arsiv` | Geçmiş yarışmalar |
+| `/api/yonetim/...` | Yönetici işlemleri, giriş gerekir |
 
-Kayıt kodunun yalnızca SHA-256 özeti saklanır.
+Kararlar, yönetici sonuçları açıklayana kadar hiçbir cevapta yer almaz. Kayıt kodunun yalnızca SHA-256 özeti saklanır.

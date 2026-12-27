@@ -1,7 +1,8 @@
 //! SQLite katmanı. Bütün sorgular parametrelidir.
 
 use crate::dogrula::Basvuru;
-use rusqlite::{Connection, OptionalExtension, Result, params};
+use rusqlite::{Connection, OptionalExtension, Result, Row, params};
+use serde_json::{Value, json};
 use std::{path::Path, sync::Mutex};
 
 pub struct Db(Mutex<Connection>);
@@ -21,6 +22,71 @@ fn sonuc(r: Result<usize>) -> Result<Yazma> {
         }
         Err(e) => Err(e),
     }
+}
+
+/// Eski veritabanlarını yeni sürüme taşır; var olan kayıtlara dokunmaz.
+fn yukselt(baglanti: &Connection) -> Result<()> {
+    let surum: i64 = baglanti.query_row("PRAGMA user_version", [], |s| s.get(0))?;
+    if surum < 1 {
+        baglanti.execute_batch(
+            "BEGIN;
+             ALTER TABLE basvurular ADD COLUMN karar TEXT NOT NULL DEFAULT 'bekliyor';
+             ALTER TABLE basvurular ADD COLUMN karar_zamani TEXT NOT NULL DEFAULT '';
+             ALTER TABLE basvurular ADD COLUMN yonetici_notu TEXT NOT NULL DEFAULT '';
+             ALTER TABLE basvurular ADD COLUMN teyit TEXT NOT NULL DEFAULT '';
+             CREATE TABLE ayarlar (ad TEXT PRIMARY KEY, deger TEXT NOT NULL);
+             CREATE TABLE yarismalar (
+               id INTEGER PRIMARY KEY,
+               yil INTEGER NOT NULL,
+               ad TEXT NOT NULL,
+               tema TEXT NOT NULL DEFAULT ''
+             );
+             CREATE TABLE dereceler (
+               yarisma_id INTEGER NOT NULL REFERENCES yarismalar(id) ON DELETE CASCADE,
+               sira INTEGER NOT NULL,
+               takim TEXT NOT NULL,
+               oyun TEXT NOT NULL,
+               baglanti TEXT NOT NULL DEFAULT '',
+               PRIMARY KEY (yarisma_id, sira)
+             );
+             PRAGMA user_version = 1;
+             COMMIT;",
+        )?;
+    }
+    baglanti.execute_batch("PRAGMA foreign_keys = ON;")
+}
+
+/// Başvuranın göreceği kayıt
+pub struct Kayit {
+    pub basvuru: Basvuru,
+    pub karar: String,
+    pub teyit: String,
+}
+
+pub struct Yarisma {
+    pub yil: i64,
+    pub ad: String,
+    pub tema: String,
+    pub dereceler: Vec<Derece>,
+}
+pub struct Derece {
+    pub takim: String,
+    pub oyun: String,
+    pub baglanti: String,
+}
+
+fn basvuru_oku(s: &Row) -> Result<Basvuru> {
+    Ok(Basvuru {
+        ad: s.get("ad")?,
+        eposta: s.get("eposta")?,
+        bolum: s.get("bolum")?,
+        sinif: s.get("sinif")?,
+        gno: s.get("gno")?,
+        github: s.get("github")?,
+        rol: s.get("rol")?,
+        ilgi: s.get("ilgi")?,
+        takim: s.get("takim")?,
+    })
 }
 
 impl Db {
@@ -52,6 +118,7 @@ impl Db {
                guncelleme TEXT NOT NULL
              );",
         )?;
+        yukselt(&baglanti)?;
         Ok(Self(Mutex::new(baglanti)))
     }
 
@@ -75,21 +142,145 @@ impl Db {
         )?.execute(params![b.ad, b.eposta, b.bolum, b.sinif, b.gno, b.github, b.rol, b.ilgi, b.takim, ozet, an]))
     }
 
-    pub fn bul(&self, ozet: &str) -> Result<Option<Basvuru>> {
-        self.kilit().prepare_cached(
-            "SELECT ad, eposta, bolum, sinif, gno, github, rol, ilgi, takim FROM basvurular WHERE kod_ozeti = ?1",
-        )?.query_row([ozet], |s| {
-            Ok(Basvuru {
-                ad: s.get(0)?,
-                eposta: s.get(1)?,
-                bolum: s.get(2)?,
-                sinif: s.get(3)?,
-                gno: s.get(4)?,
-                github: s.get(5)?,
-                rol: s.get(6)?,
-                ilgi: s.get(7)?,
-                takim: s.get(8)?,
+    pub fn bul(&self, ozet: &str) -> Result<Option<Kayit>> {
+        self.kilit()
+            .prepare_cached("SELECT * FROM basvurular WHERE kod_ozeti = ?1")?
+            .query_row([ozet], |s| {
+                Ok(Kayit {
+                    basvuru: basvuru_oku(s)?,
+                    karar: s.get("karar")?,
+                    teyit: s.get("teyit")?,
+                })
             })
-        }).optional()
+            .optional()
+    }
+
+    /// Yalnızca kabul edilen başvuru teyit verebilir.
+    pub fn teyit_et(&self, ozet: &str, teyit: &str) -> Result<bool> {
+        Ok(self.kilit().execute(
+            "UPDATE basvurular SET teyit = ?2 WHERE kod_ozeti = ?1 AND karar = 'kabul'",
+            [ozet, teyit],
+        )? > 0)
+    }
+
+    // ---- yönetim ----
+
+    pub fn hepsi(&self) -> Result<Vec<Value>> {
+        let kilit = self.kilit();
+        let mut sorgu = kilit.prepare_cached("SELECT * FROM basvurular ORDER BY id")?;
+        let satirlar = sorgu.query_map([], |s| {
+            let b = basvuru_oku(s)?;
+            let (karar_zamani, guncelleme): (String, String) = (s.get("karar_zamani")?, s.get("guncelleme")?);
+            Ok(json!({
+                "id": s.get::<_, i64>("id")?, "ad": b.ad, "eposta": b.eposta, "bolum": b.bolum, "sinif": b.sinif,
+                "gno": b.gno, "github": b.github, "rol": b.rol, "ilgi": b.ilgi, "takim": b.takim,
+                "karar": s.get::<_, String>("karar")?, "not": s.get::<_, String>("yonetici_notu")?,
+                "teyit": s.get::<_, String>("teyit")?, "olusturma": s.get::<_, String>("olusturma")?,
+                // Başvuran karardan sonra bilgilerini değiştirdiyse yönetici yeniden baksın
+                "sonradanDegisti": !karar_zamani.is_empty() && guncelleme > karar_zamani,
+            }))
+        })?;
+        satirlar.collect()
+    }
+
+    /// Karar "kabul"den çıkarsa eski teyit de silinir.
+    pub fn karar_ver(&self, id: i64, karar: &str, not: &str, an: &str) -> Result<bool> {
+        Ok(self.kilit().execute(
+            "UPDATE basvurular SET karar = ?2, yonetici_notu = ?3,
+               karar_zamani = CASE WHEN ?2 = 'bekliyor' THEN '' ELSE ?4 END,
+               teyit = CASE WHEN ?2 = 'kabul' THEN teyit ELSE '' END
+             WHERE id = ?1",
+            params![id, karar, not, an],
+        )? > 0)
+    }
+
+    pub fn aciklandi(&self) -> Result<bool> {
+        let deger: Option<String> = self
+            .kilit()
+            .query_row(
+                "SELECT deger FROM ayarlar WHERE ad = 'sonuclar_aciklandi'",
+                [],
+                |s| s.get(0),
+            )
+            .optional()?;
+        Ok(deger.as_deref() == Some("1"))
+    }
+
+    pub fn aciklandi_yaz(&self, v: bool) -> Result<()> {
+        self.kilit().execute(
+            "INSERT INTO ayarlar VALUES ('sonuclar_aciklandi', ?1) ON CONFLICT(ad) DO UPDATE SET deger = ?1",
+            [if v { "1" } else { "0" }])?;
+        Ok(())
+    }
+
+    // ---- geçmiş yarışmalar ----
+
+    pub fn arsiv(&self) -> Result<Vec<Value>> {
+        let kilit = self.kilit();
+        let mut derece_sorgu = kilit.prepare_cached(
+            "SELECT sira, takim, oyun, baglanti FROM dereceler WHERE yarisma_id = ?1 ORDER BY sira",
+        )?;
+        let mut sorgu = kilit.prepare_cached(
+            "SELECT id, yil, ad, tema FROM yarismalar ORDER BY yil DESC, id DESC",
+        )?;
+        let mut satirlar = sorgu.query([])?;
+        let mut liste = Vec::new();
+        while let Some(s) = satirlar.next()? {
+            let id: i64 = s.get(0)?;
+            let dereceler = derece_sorgu
+                .query_map([id], |d| {
+                    Ok(json!({
+                        "sira": d.get::<_, i64>(0)?, "takim": d.get::<_, String>(1)?,
+                        "oyun": d.get::<_, String>(2)?, "baglanti": d.get::<_, String>(3)?,
+                    }))
+                })?
+                .collect::<Result<Vec<_>>>()?;
+            liste.push(json!({
+                "id": id, "yil": s.get::<_, i64>(1)?, "ad": s.get::<_, String>(2)?,
+                "tema": s.get::<_, String>(3)?, "dereceler": dereceler,
+            }));
+        }
+        Ok(liste)
+    }
+
+    /// `id` yoksa yeni yarışma ekler, varsa derecelerini yenisiyle değiştirir.
+    pub fn yarisma_yaz(&self, id: Option<i64>, y: &Yarisma) -> Result<bool> {
+        let mut kilit = self.kilit();
+        let islem = kilit.transaction()?;
+        let id = match id {
+            None => {
+                islem.execute(
+                    "INSERT INTO yarismalar (yil, ad, tema) VALUES (?1, ?2, ?3)",
+                    params![y.yil, y.ad, y.tema],
+                )?;
+                islem.last_insert_rowid()
+            }
+            Some(id) => {
+                let n = islem.execute(
+                    "UPDATE yarismalar SET yil = ?2, ad = ?3, tema = ?4 WHERE id = ?1",
+                    params![id, y.yil, y.ad, y.tema],
+                )?;
+                if n == 0 {
+                    return Ok(false);
+                }
+                islem.execute("DELETE FROM dereceler WHERE yarisma_id = ?1", [id])?;
+                id
+            }
+        };
+        for (sira, d) in (1i64..).zip(&y.dereceler) {
+            islem.execute(
+                "INSERT INTO dereceler VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, sira, d.takim, d.oyun, d.baglanti],
+            )?;
+        }
+        islem.commit()?;
+        Ok(true)
+    }
+
+    pub fn yarisma_sil(&self, id: i64) -> Result<bool> {
+        Ok(self
+            .kilit()
+            .execute("DELETE FROM yarismalar WHERE id = ?1", [id])?
+            > 0)
     }
 }

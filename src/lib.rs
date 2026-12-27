@@ -1,6 +1,7 @@
 pub mod db;
 pub mod dogrula;
 mod sinir;
+mod yonetim;
 
 use axum::{
     Json, Router,
@@ -9,7 +10,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use db::{Db, Yazma};
 use dogrula::{Basvuru, dogrula};
@@ -19,7 +20,10 @@ use sha2::{Digest, Sha256};
 use sinir::Sinir;
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -35,42 +39,67 @@ pub struct Ayar {
     pub vekil: usize,
     /// 15 dakikada IP başına istek. Kampüste çok kişi aynı IP'yi paylaşır, dar tutma.
     pub limit: u32,
+    /// Boşsa yönetici sayfası kapalıdır.
+    pub yonetici_sifresi: Option<String>,
     pub simdi: fn() -> OffsetDateTime,
 }
 
 struct Durum {
     ayar: Ayar,
     sinir: Sinir,
+    /// Veritabanındaki ayarın bellekteki kopyası
+    aciklandi: AtomicBool,
+    oturumlar: yonetim::Oturumlar,
 }
 type Paylasilan = State<Arc<Durum>>;
 
 impl Durum {
+    fn aciklandi(&self) -> bool {
+        self.aciklandi.load(Ordering::SeqCst)
+    }
+    /// Sonuçlar açıklanınca süre dolmamış olsa bile başvurular kapanır.
     fn acik(&self) -> bool {
-        self.ayar
-            .son_basvuru
-            .is_none_or(|son| (self.ayar.simdi)() < son)
+        !self.aciklandi()
+            && self
+                .ayar
+                .son_basvuru
+                .is_none_or(|son| (self.ayar.simdi)() < son)
     }
     fn an(&self) -> String {
         iso((self.ayar.simdi)())
     }
 }
 
-pub fn uygulama(ayar: Ayar) -> Router {
+/// SQLite çağrıları bekletebilir; sunucuyu tıkamasın diye ayrı iş parçacığında çalışır.
+async fn vt<T: Send + 'static>(
+    d: &Arc<Durum>,
+    is: impl FnOnce(&Db) -> rusqlite::Result<T> + Send + 'static,
+) -> Result<T, Hata> {
+    let d = d.clone();
+    Ok(tokio::task::spawn_blocking(move || is(&d.ayar.db)).await??)
+}
+
+pub fn uygulama(ayar: Ayar) -> rusqlite::Result<Router> {
     let durum = Arc::new(Durum {
         sinir: Sinir::yeni(ayar.limit),
+        aciklandi: AtomicBool::new(ayar.db.aciklandi()?),
+        oturumlar: yonetim::Oturumlar::yeni(),
         ayar,
     });
     let basvuru = Router::new()
         .route("/api/basvurular", post(ekle))
         .route("/api/basvurular/benim", get(bul).put(guncelle))
+        .route("/api/basvurular/benim/teyit", put(teyit))
         .layer(DefaultBodyLimit::max(10 * 1024))
         .layer(middleware::from_fn_with_state(durum.clone(), sinirla));
-    Router::new()
+    Ok(Router::new()
         .route("/api/jam", get(jam))
+        .route("/api/arsiv", get(arsiv))
         .merge(basvuru)
+        .merge(yonetim::yollar(&durum))
         .fallback(dosya)
         .layer(middleware::from_fn(guvenlik))
-        .with_state(durum)
+        .with_state(durum))
 }
 
 // ---- hatalar ----
@@ -81,9 +110,13 @@ enum Hata {
     Sunucu(String),
 }
 
+const OKUNAMADI: Hata = Hata::Mesaj(StatusCode::BAD_REQUEST, "İstek okunamadı.");
+fn govde_oku(govde: &[u8]) -> Result<Value, Hata> {
+    serde_json::from_slice(govde).map_err(|_| OKUNAMADI)
+}
 const KAPANDI: Hata = Hata::Mesaj(
     StatusCode::FORBIDDEN,
-    "Başvuru süresi doldu. Kayıtlar artık değiştirilemiyor.",
+    "Başvurular kapandı. Kayıtlar artık değiştirilemiyor.",
 );
 const KOD_YOK: Hata = Hata::Mesaj(
     StatusCode::NOT_FOUND,
@@ -125,16 +158,21 @@ impl IntoResponse for Hata {
 async fn jam(State(d): Paylasilan) -> Json<Value> {
     Json(json!({
         "acik": d.acik(),
+        "aciklandi": d.aciklandi(),
         "sonBasvuru": d.ayar.son_basvuru.map(iso),
         "sunucuSaati": d.an(),
     }))
 }
 
+async fn arsiv(State(d): Paylasilan) -> Result<Json<Value>, Hata> {
+    Ok(Json(vt(&d, Db::arsiv).await?.into()))
+}
+
 async fn ekle(State(d): Paylasilan, govde: Bytes) -> Result<Response, Hata> {
     let basvuru = oku(&d, &govde)?;
     let kod = kod_uret();
-    let ozet = kod_ozeti(&kod);
-    match tokio::task::spawn_blocking(move || d.ayar.db.ekle(&basvuru, &ozet, &d.an())).await?? {
+    let (ozet, an) = (kod_ozeti(&kod), d.an());
+    match vt(&d, move |db| db.ekle(&basvuru, &ozet, &an)).await? {
         Yazma::Tamam => Ok((StatusCode::CREATED, Json(json!({ "kod": kod }))).into_response()),
         Yazma::EpostaVar => Err(eposta_var()),
         Yazma::KayitYok => Err(Hata::Sunucu("ekleme satır yazmadı".into())),
@@ -147,10 +185,8 @@ async fn guncelle(
     govde: Bytes,
 ) -> Result<Json<Value>, Hata> {
     let basvuru = oku(&d, &govde)?;
-    let ozet = basliktaki_kod(&basliklar);
-    match tokio::task::spawn_blocking(move || d.ayar.db.guncelle(&basvuru, &ozet, &d.an()))
-        .await??
-    {
+    let (ozet, an) = (basliktaki_kod(&basliklar), d.an());
+    match vt(&d, move |db| db.guncelle(&basvuru, &ozet, &an)).await? {
         Yazma::Tamam => Ok(Json(json!({ "tamam": true }))),
         Yazma::EpostaVar => Err(eposta_var()),
         Yazma::KayitYok => Err(KOD_YOK),
@@ -159,12 +195,13 @@ async fn guncelle(
 
 async fn bul(State(d): Paylasilan, basliklar: HeaderMap) -> Result<Json<Value>, Hata> {
     let ozet = basliktaki_kod(&basliklar);
-    let acik = d.acik();
-    let b = tokio::task::spawn_blocking(move || d.ayar.db.bul(&ozet))
-        .await??
-        .ok_or(KOD_YOK)?;
+    let k = vt(&d, move |db| db.bul(&ozet)).await?.ok_or(KOD_YOK)?;
+    let (b, aciklandi) = (k.basvuru, d.aciklandi());
     Ok(Json(json!({
-        "acik": acik,
+        "acik": d.acik(),
+        // Açıklanmadan önce karar hiçbir biçimde dışarı verilmez
+        "sonuc": aciklandi.then_some(k.karar),
+        "teyit": if aciklandi { k.teyit } else { String::new() },
         "kayit": {
             "ad": b.ad, "eposta": b.eposta, "bolum": b.bolum, "sinif": b.sinif, "gno": b.gno.to_string(),
             "github": b.github, "rol": b.rol, "ilgi": b.ilgi, "takim": b.takim,
@@ -172,12 +209,28 @@ async fn bul(State(d): Paylasilan, basliklar: HeaderMap) -> Result<Json<Value>, 
     })))
 }
 
+async fn teyit(
+    State(d): Paylasilan,
+    basliklar: HeaderMap,
+    govde: Bytes,
+) -> Result<Json<Value>, Hata> {
+    let geliyor = govde_oku(&govde)?["geliyor"].as_bool().ok_or(OKUNAMADI)?;
+    let ozet = basliktaki_kod(&basliklar);
+    let deger = if geliyor { "geliyor" } else { "gelmiyor" };
+    if !d.aciklandi() || !vt(&d, move |db| db.teyit_et(&ozet, deger)).await? {
+        return Err(Hata::Mesaj(
+            StatusCode::FORBIDDEN,
+            "Yalnızca kabul edilen başvurular teyit verebilir.",
+        ));
+    }
+    Ok(Json(json!({ "teyit": deger })))
+}
+
 fn oku(d: &Durum, govde: &[u8]) -> Result<Basvuru, Hata> {
     if !d.acik() {
         return Err(KAPANDI);
     }
-    let girdi: Value = serde_json::from_slice(govde)
-        .map_err(|_| Hata::Mesaj(StatusCode::BAD_REQUEST, "İstek okunamadı."))?;
+    let girdi = govde_oku(govde)?;
     dogrula(&girdi).map_err(|h| {
         Hata::Alanlar(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -241,20 +294,23 @@ fn iso(an: OffsetDateTime) -> String {
 // ---- ara katmanlar ----
 
 async fn sinirla(State(d): Paylasilan, istek: Request, sonraki: Next) -> Response {
+    if d.sinir.izin(istek_ip(&d, &istek)) {
+        return sonraki.run(istek).await;
+    }
+    COK_DENEME.into_response()
+}
+
+const COK_DENEME: Hata = Hata::Mesaj(
+    StatusCode::TOO_MANY_REQUESTS,
+    "Çok fazla deneme yapıldı. 15 dakika sonra yeniden dene.",
+);
+
+fn istek_ip(d: &Durum, istek: &Request) -> IpAddr {
     let baglanan = istek
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |c| c.0.ip());
-    if d.sinir
-        .izin(istemci_ip(istek.headers(), baglanan, d.ayar.vekil))
-    {
-        return sonraki.run(istek).await;
-    }
-    Hata::Mesaj(
-        StatusCode::TOO_MANY_REQUESTS,
-        "Çok fazla deneme yapıldı. 15 dakika sonra yeniden dene.",
-    )
-    .into_response()
+    istemci_ip(istek.headers(), baglanan, d.ayar.vekil)
 }
 
 /// Yalnızca güvenilen vekillerin eklediği adreslere bakar; istemcinin yazdığı sahte adresler sayılmaz.
@@ -309,7 +365,11 @@ async fn dosya(yontem: Method, adres: Uri, basliklar: HeaderMap) -> Response {
     if yontem != Method::GET && yontem != Method::HEAD {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    let yol = if yol.is_empty() { "index.html" } else { yol };
+    let yol = match yol {
+        "" => "index.html",
+        "yonetim" => "yonetim.html",
+        _ => yol,
+    };
     let Some(d) = Dosyalar::get(yol) else {
         return (StatusCode::NOT_FOUND, "Sayfa bulunamadı.").into_response();
     };

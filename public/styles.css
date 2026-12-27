@@ -39,7 +39,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .secenekler button:active,.pencere-alt button:active,.kopya:active{translate:4px 4px;box-shadow:none}
 button:disabled{opacity:.55;cursor:default}
 body:not([data-ekran=baslik]) .baslik{display:none}
-body[data-ekran=baslik] :is(.hud,.duraklar,.kontroller,.alt){display:none}
+body:is([data-ekran=baslik],[data-ekran=arsiv]) :is(.hud,.duraklar,.kontroller,.alt){display:none}
+body:not([data-ekran=arsiv]) .arsiv{display:none}
+body[data-ekran=sonuc] :is(.yalniz-oyun,.duraklar,.h-son),body:not([data-ekran=sonuc]) .yalniz-sonuc{display:none!important}
 
 .alt{position:fixed;inset:auto var(--kenar) max(18px,env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:center;font-size:10px;gap:12px;pointer-events:none}
 .alt p{display:flex;gap:22px;margin:0;padding:14px;background:var(--murekkep)}
@@ -51,7 +53,7 @@ body[data-ekran=baslik] :is(.hud,.duraklar,.kontroller,.alt){display:none}
 .kontroller button{pointer-events:auto;width:62px;height:62px;padding:0;border:3px solid var(--kagit);background:var(--murekkep);font-size:22px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .kontroller button.basili{background:var(--coin);color:var(--murekkep)}
 @media (pointer:coarse){
-  body:not([data-ekran=baslik]) .kontroller{display:flex}
+  body:is([data-ekran=oyun],[data-ekran=sonuc]) .kontroller{display:flex}
   .alt .tuslar{display:none}
   .alt{inset:auto var(--kenar) auto;top:78px}
   .alt button{min-height:44px;padding:0 10px}
@@ -102,8 +104,33 @@ dialog h2:focus-visible{outline:0}
   .duraklar{top:62px;gap:0;right:var(--kenar);justify-content:space-between}.duraklar button{min-width:0;flex:1}.duraklar i{width:calc(100% - 6px)}
   .alt{top:104px}.bildirim{top:166px}
   .alanlar.iki{grid-template-columns:1fr}
+  .pencere-alt button+button,.pencere-alt button:has(+button){flex:1;margin:0;padding:0 8px;font-size:11px}
   dialog form{padding:18px}dialog h2{font-size:24px}
   .ozet div{grid-template-columns:1fr auto;gap:0 12px;padding:6px 0}.ozet dt{grid-column:1}.ozet dd{grid-column:1}.ozet button{grid-column:2;grid-row:1/3}
   .secenekler{display:grid;width:min(320px,100%)}
 }
 @media (max-height:520px){.baslik{inset:0;gap:12px}.baslik h1{font-size:44px}.duraklar{top:56px}.alt{top:56px}}
+
+/* Geçmiş yıllar: kürsü, sahnenin zemin çizgisine (600/720) oturur */
+.arsiv{position:fixed;inset:0 0 16.667%;overflow:auto;display:flex;flex-direction:column;padding:max(20px,env(safe-area-inset-top)) var(--kenar) 0}
+.arsiv header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.arsiv h2{margin:0;font-weight:400;font-size:clamp(16px,2.4vw,28px);color:var(--coin);outline:0}
+.arsiv header button,.yillar button{min-height:44px;padding:0 14px;border:0;background:var(--murekkep);font-size:11px}
+.yillar button[aria-pressed=true]{background:var(--coin);color:var(--murekkep)}
+#arsiv-icerik{flex:1;display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:18px;text-align:center}
+#arsiv-icerik>p{margin:12vh 0 0;max-width:40ch;font-size:19px}
+.yillar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.yarisma h3{margin:0;font-size:clamp(24px,3vw,36px);line-height:1.15}
+.yarisma p{margin:4px 0 0}
+.digerleri{margin:0;padding:10px 18px 10px 40px;background:var(--murekkep);text-align:left}
+.kursu{list-style:none;margin:auto 0 0;padding:0;width:min(760px,100%);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}
+.kursu li{display:grid;justify-items:center;line-height:1.25;overflow-wrap:anywhere}
+.kursu b{font-size:clamp(16px,1.8vw,22px);padding:0 6px}
+.kursu span{padding:2px 6px 10px;color:var(--sis)}
+.kursu svg{width:64px;height:64px;shape-rendering:crispEdges}
+.kursu i{width:100%;display:grid;place-items:center;font-style:normal;font-size:28px;border:4px solid #8C3B1E;border-bottom:0;background:var(--coin);color:#8C3B1E;box-shadow:inset -6px 0 0 #E0A020}
+.k1{grid-column:2;grid-row:1}.k2{grid-column:1;grid-row:1}.k3{grid-column:3;grid-row:1}
+.k1 i{height:26vh}.k2 i{height:18vh}.k3 i{height:12vh}
+.arsiv a{color:inherit;text-underline-offset:4px}
+.karar{padding:16px;border-left:0;background:#DEDAF7;font-size:18px}
+.karar.kabul{background:#BDF3D3}.karar.yedek{background:#FFE7A8}

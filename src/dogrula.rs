@@ -30,7 +30,7 @@ pub struct Basvuru {
 pub type Hatalar = Map<String, Value>;
 
 /// Baştaki ve sondaki boşlukları atar, aradakileri teke indirir.
-fn metin(v: &Value, ad: &str) -> String {
+pub(crate) fn metin(v: &Value, ad: &str) -> String {
     let ham = v.get(ad).and_then(Value::as_str).unwrap_or_default();
     ham.split_whitespace().collect::<Vec<_>>().join(" ")
 }

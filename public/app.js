@@ -1,4 +1,5 @@
 import { ALANLAR, DURAKLAR, dogrula } from './fields.js';
+import { el, iste } from './arac.js';
 import { oyunKur } from './game.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,31 +39,10 @@ function ses(ad) {
 }
 
 // ---- küçük yardımcılar ----
-function el(ad, ozellik = {}, ...cocuk) {
-  const e = document.createElement(ad);
-  for (const [k, v] of Object.entries(ozellik)) {
-    if (v === undefined || v === false) continue;
-    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k === 'class') e.className = v;
-    else e.setAttribute(k, v === true ? '' : v);
-  }
-  e.append(...cocuk.filter((x) => x != null));
-  return e;
-}
 let bildirimSaati;
 function bildir(metin) {
   $('bildirim').textContent = metin; $('bildirim').classList.add('acik');
   clearTimeout(bildirimSaati); bildirimSaati = setTimeout(() => $('bildirim').classList.remove('acik'), 3200);
-}
-async function iste(yontem, yol, govde, kayitKodu) {
-  let y;
-  try {
-    y = await fetch(yol, {
-      method: yontem, body: govde && JSON.stringify(govde),
-      headers: { ...(govde && { 'Content-Type': 'application/json' }), ...(kayitKodu && { 'X-Kayit-Kodu': encodeURIComponent(kayitKodu) }) },
-    });
-  } catch { return { tamam: false, veri: { mesaj: 'Sunucuya ulaşılamadı. İnternetini kontrol edip yeniden dene.' } }; }
-  return { tamam: y.ok, veri: await y.json().catch(() => ({ mesaj: 'Sunucudan beklenmeyen bir cevap geldi. Yeniden dene.' })) };
 }
 const goster = (ad) => (ad === 'gno' ? cevap.gno?.replace('.', ',') : cevap[ad]) ?? '';
 
@@ -153,7 +133,7 @@ function ozetAc() {
   pencereAc({
     baslik, kapanis: oyunaDon,
     icerik: [
-      jam.acik ? null : el('p', {}, 'Başvuru süresi doldu, bilgiler artık değiştirilemiyor.'),
+      jam.acik ? null : el('p', {}, 'Başvurular kapandı, değerlendirme sürüyor. Sonuçlar açıklanınca kararını yine bu kodla göreceksin.'),
       el('dl', { class: 'ozet' }, ...Object.keys(ALANLAR).map(satir)),
       tamamlanabilir ? onayKutusu() : null,
       el('p', { class: 'hata', role: 'alert', id: 'genel-hata' }),
@@ -217,12 +197,12 @@ function formAc() {
 
 function duzenleAc() {
   pencereAc({
-    baslik: 'Kaydını aç',
+    baslik: jam.aciklandi ? 'Sonucunu öğren' : 'Kaydını aç',
     icerik: [
       el('div', { class: 'alan' }, el('label', { for: 'a-kod' }, 'Kayıt kodu'),
         el('input', { id: 'a-kod', name: 'kod', placeholder: 'ABCD-EFGH-JKLM', autocomplete: 'off', autocapitalize: 'characters', maxlength: 20, 'aria-describedby': 'genel-hata' }),
         el('span', { class: 'hata', id: 'genel-hata', role: 'alert' })),
-      altSatir('Kod, kaydını tamamladığında gösterildi.', ana('KAYDI AÇ')),
+      altSatir('Kod, kaydını tamamladığında gösterildi.', ana(jam.aciklandi ? 'SONUCA GİT' : 'KAYDI AÇ')),
     ],
     async gonder() {
       const girilen = form.elements.kod.value.trim();
@@ -233,22 +213,103 @@ function duzenleAc() {
       if (!tamam) { $('genel-hata').textContent = veri.mesaj; return; }
       kod = girilen.toUpperCase(); jam.acik = veri.acik; cevap = veri.kayit;
       gecilen = new Set(DURAKLAR.map((d) => d.id));
+      if (veri.sonuc) { jam.aciklandi = true; pencere.close(); return sonucOyunu(veri); }
       if (veri.acik) oyunaBasla();
       yenile(); ozetAc();
     },
   });
 }
 
+// ---- sonuç bölümü ----
+let sonuc = null; // { karar, teyit }
+function sonucOyunu(v) {
+  sonuc = { karar: v.sonuc, teyit: v.teyit };
+  document.body.dataset.ekran = 'sonuc';
+  document.activeElement?.blur?.();
+  coin = 0; oyun.yukle('sonuc'); oyun.tamamla(new Set()); oyun.baslikta(false); yenile(); oyun.surdur();
+  bildir('BLOĞA ALTTAN ZIPLA, SONUCUNU ÖĞREN');
+}
+function sonucuOynat() {
+  oyun.tamamla(new Set(['sonuc']));
+  ses(sonuc.karar === 'kabul' ? 'bitti' : 'boru');
+  oyun.finaliOynat(sonuc.karar, sonucAc);
+}
+function sonucAc() {
+  oyun.durdur();
+  const { karar, teyit } = sonuc;
+  const [baslik, metin] = {
+    kabul: ['Kabul edildin', 'PLAYBAÜN Game Jam\'de yerin hazır. Katılıp katılmayacağını bildir, yer planı buna göre yapılacak.'],
+    yedek: ['Yedek listedesin', 'Şu an yerler dolu. Yer açılırsa kararın burada değişir; aynı kodla yeniden bakabilirsin.'],
+    ret: ['Bu yıl olmadı', 'Başvurun bu yıl kabul edilmedi. Zaman ayırdığın için teşekkürler, gelecek yıl yeniden başvurabilirsin.'],
+  }[karar] ?? ['Kararın henüz verilmedi', 'Başvurun hâlâ değerlendiriliyor. Aynı kodla daha sonra yeniden bak.'];
+  const bildirTeyit = async (geliyor) => {
+    for (const b of form.querySelectorAll('.pencere-alt button')) b.disabled = true;
+    const { tamam, veri } = await iste('PUT', '/api/basvurular/benim/teyit', { geliyor }, kod);
+    if (tamam) { sonuc.teyit = veri.teyit; return sonucAc(); }
+    for (const b of form.querySelectorAll('.pencere-alt button')) b.disabled = false;
+    $('genel-hata').textContent = veri.mesaj;
+  };
+  const cevapVerildi = karar === 'kabul' && teyit;
+  pencereAc({
+    baslik, kapanis: basaDon,
+    icerik: [
+      el('p', { class: `karar ${karar}` }, cevapVerildi
+        ? teyit === 'geliyor' ? 'Geleceğini bildirdin. Görüşmek üzere!' : 'Gelemeyeceğini bildirdin. Fikrin değişirse buradan güncelle.'
+        : metin),
+      el('p', { class: 'hata', role: 'alert', id: 'genel-hata' }),
+      karar === 'kabul'
+        ? altSatir(null,
+          teyit !== 'gelmiyor' ? el('button', { type: 'button', class: 'px', onclick: () => bildirTeyit(false) }, 'GELEMİYORUM') : null,
+          teyit !== 'geliyor' ? el('button', { type: 'button', class: 'px ana', onclick: () => bildirTeyit(true) }, 'GELİYORUM') : null,
+          cevapVerildi ? el('button', { type: 'button', class: 'px', onclick: () => pencere.close() }, 'KAPAT') : null)
+        : altSatir(null, ana('TAMAM')),
+    ],
+    gonder: () => karar !== 'kabul' && pencere.close(),
+  });
+}
+
+// ---- geçmiş yıllar ----
+const RENKLER = ['#FFC83D', '#C9C5F2', '#FF9B5C'];
+function robot(renk) {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('aria-hidden', 'true');
+  for (const [d, f] of [['M7 0h2v2H7zM4 10h8v4H4z', renk], ['M7 2h2v1H7zM3 3h10v7H3zM1 7h2v2H1zM12 10h3v2h-3zM4 14h3v2H4zM9 14h3v2H9z', '#F4F1FF'],
+    ['M4 4h8v5H4z', '#1B1840'], ['M5 5h2v2H5zM9 5h2v2H9zM6 8h4v1H6z', '#3DDC84']]) {
+    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('fill', f); s.append(p);
+  }
+  return s;
+}
+const oyunAdi = (d) => d.baglanti ? el('a', { href: d.baglanti, target: '_blank', rel: 'noopener noreferrer' }, d.oyun) : d.oyun;
+async function arsivAc() {
+  document.body.dataset.ekran = 'arsiv'; oyun.gizle(true);
+  const kutu = $('arsiv-icerik');
+  kutu.replaceChildren(el('p', {}, 'Yükleniyor'));
+  $('arsiv').querySelector('h2').focus();
+  const { tamam, veri } = await iste('GET', '/api/arsiv');
+  if (!tamam) return kutu.replaceChildren(el('p', { role: 'alert' }, veri.mesaj));
+  if (!veri.length) return kutu.replaceChildren(el('p', {}, 'Henüz yarışma eklenmedi. Geçmiş yılların kazananları burada kürsüye çıkacak.'));
+  const sec = (y) => kutu.replaceChildren(
+    el('div', { class: 'yillar', role: 'group', 'aria-label': 'Yarışma seç' }, ...veri.map((v) => el('button', {
+      type: 'button', class: 'px', 'aria-pressed': String(v === y),
+      onclick: () => { sec(v); kutu.querySelector('[aria-pressed=true]').focus(); },
+    }, veri.filter((z) => z.yil === v.yil).length > 1 ? `${v.yil} ${v.ad}` : String(v.yil)))),
+    el('div', { class: 'yarisma' }, el('h3', {}, y.ad), y.tema ? el('p', {}, `Tema: ${y.tema}`) : null),
+    y.dereceler.length > 3 ? el('ol', { class: 'digerleri', start: 4 }, ...y.dereceler.slice(3).map((d) => el('li', {}, el('b', {}, oyunAdi(d)), ` ${d.takim}`))) : null ?? '',
+    el('ol', { class: 'kursu' }, ...y.dereceler.slice(0, 3).map((d, i) => el('li', { class: `k${i + 1}` },
+      el('b', {}, oyunAdi(d)), el('span', {}, d.takim), robot(RENKLER[i]), el('i', { class: 'px', 'aria-hidden': 'true' }, String(i + 1))))));
+  sec(veri[0]);
+}
+
 // ---- ekranlar ----
 function oyunaBasla() {
   document.body.dataset.ekran = 'oyun';
   document.activeElement?.blur?.();
-  coin = 0; oyun.sifirla(); oyun.baslikta(false); yenile(); oyun.surdur();
+  coin = 0; oyun.yukle('kayit'); oyun.baslikta(false); yenile(); oyun.surdur();
   if (!gecilen.size) bildir('SAĞA YÜRÜ, BLOKLARA ALTTAN ZIPLA');
 }
 function basaDon() {
-  cevap = {}; gecilen = new Set(); kod = null; coin = 0;
-  oyun.durdur(); oyun.sifirla(); oyun.baslikta(true); document.body.dataset.ekran = 'baslik'; yenile();
+  cevap = {}; gecilen = new Set(); kod = null; sonuc = null; coin = 0;
+  oyun.durdur(); oyun.yukle('kayit'); oyun.baslikta(true); document.body.dataset.ekran = 'baslik'; yenile();
 }
 function coinEkle(n) { coin += n; ses('coin'); $('h-coin').textContent = `×${coin}`; }
 function yenile() {
@@ -264,7 +325,7 @@ function yenile() {
 
 const oyun = oyunKur($('sahne'), DURAKLAR, {
   ses, coin: coinEkle,
-  durak: (id) => setTimeout(() => durakAc(id), 180),
+  durak: (id) => setTimeout(() => (id === 'sonuc' ? sonucuOynat() : durakAc(id)), 180),
   bayrak: ozetAc,
   boruda: (v) => { $('asagi').hidden = !v; },
 });
@@ -288,6 +349,10 @@ for (const d of document.querySelectorAll('[data-tus]')) {
 $('basla').onclick = oyunaBasla;
 $('form-ac').onclick = $('form-gec').onclick = formAc;
 $('duzenle-ac').onclick = duzenleAc;
+$('arsiv-ac').onclick = arsivAc;
+$('arsiv-kapat').onclick = () => { oyun.gizle(false); document.body.dataset.ekran = 'baslik'; $('arsiv-ac').focus(); };
+$('hemen').onclick = sonucAc;
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.dataset.ekran === 'arsiv') $('arsiv-kapat').click(); });
 $('ses').onclick = (e) => {
   sesAcik = !sesAcik; e.currentTarget.setAttribute('aria-pressed', sesAcik);
   e.currentTarget.textContent = sesAcik ? 'SES AÇIK' : 'SES KAPALI'; e.currentTarget.blur(); ses('coin');
@@ -304,8 +369,10 @@ function sayac() {
 }
 function acikligiYansit() {
   $('basla').hidden = $('form-ac').hidden = !jam.acik;
-  $('duzenle-ac').textContent = jam.acik ? 'KAYDIMI DÜZENLE' : 'KAYDIMI GÖR';
-  if (!jam.acik) $('tanitim').textContent = 'Game Jam başvuruları kapandı. Kayıt kodunla başvurunu görebilirsin.';
+  $('duzenle-ac').textContent = jam.aciklandi ? 'SONUCUMU GÖR' : jam.acik ? 'KAYDIMI DÜZENLE' : 'KAYDIMI GÖR';
+  $('duzenle-ac').classList.toggle('ana', !jam.acik);
+  if (jam.aciklandi) $('tanitim').textContent = 'Sonuçlar açıklandı. Kayıt kodunla son bölüme gir, kalenin kapısı sana açılacak mı gör.';
+  else if (!jam.acik) $('tanitim').textContent = 'Game Jam başvuruları kapandı, değerlendirme sürüyor. Kayıt kodunla başvurunu görebilirsin.';
 }
 const ilk = await iste('GET', '/api/jam');
 if (ilk.tamam) {

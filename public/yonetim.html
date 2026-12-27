@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PLAYBAÜN yönetimi</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/yonetim.css">
+</head>
+<body>
+<main id="giris" hidden>
+  <form id="giris-form">
+    <h1>PLAYBAÜN yönetimi</h1>
+    <label for="sifre">Yönetici şifresi</label>
+    <input id="sifre" type="password" autocomplete="current-password" required>
+    <p class="hata" id="giris-hata" role="alert"></p>
+    <button class="ana">Giriş yap</button>
+  </form>
+</main>
+<div id="panel" hidden>
+  <header>
+    <strong>PLAYBAÜN yönetimi</strong>
+    <nav><button id="s-basvuru" aria-pressed="true">Başvurular</button><button id="s-arsiv" aria-pressed="false">Geçmiş yıllar</button></nav>
+    <span><a href="/">Siteyi aç</a><button id="cikis">Çıkış yap</button></span>
+  </header>
+  <section id="basvurular">
+    <div id="durum"></div>
+    <div class="suzgec">
+      <div id="kararlar" role="group" aria-label="Karara göre süz"></div>
+      <input id="ara" type="search" placeholder="Ad, bölüm, takım ara" aria-label="Ara">
+      <select id="sinif" aria-label="Sınıf"><option value="">Tüm sınıflar</option></select>
+      <select id="sirala" aria-label="Sırala">
+        <option value="id">Başvuru sırası</option><option value="gno">GNO, yüksekten düşüğe</option>
+        <option value="ad">Ada göre</option><option value="takim">Takıma göre</option>
+      </select>
+      <a href="/api/yonetim/basvurular.csv" download>Excel için indir</a>
+    </div>
+    <div class="iki"><div id="liste"></div><aside id="detay" aria-label="Seçilen başvuru"></aside></div>
+  </section>
+  <section id="arsiv" hidden></section>
+</div>
+<dialog id="onay"></dialog>
+<p id="bildirim" role="status"></p>
+<script type="module" src="/yonetim.js"></script>
+</body>
+</html>

@@ -32,15 +32,30 @@ async fn main() -> Result<(), Box<dyn Error>> {
         fs::create_dir_all(klasor)?;
     }
 
+    let yonetici_sifresi = Some(oku("YONETICI_SIFRESI", "")).filter(|s| !s.is_empty());
+    if yonetici_sifresi
+        .as_ref()
+        .is_some_and(|s| s.chars().count() < 10)
+    {
+        return Err("YONETICI_SIFRESI en az 10 karakter olmalı.".into());
+    }
+    let yonetim_acik = yonetici_sifresi.is_some();
+
     let app = uygulama(Ayar {
         db: Db::ac(&yol)?,
         son_basvuru,
         vekil,
         limit: 60,
+        yonetici_sifresi,
         simdi: OffsetDateTime::now_utc,
-    });
+    })?;
     let dinleyici = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     println!("PLAYBAÜN hazır: http://localhost:{port}");
+    if yonetim_acik {
+        println!("Yönetici sayfası: http://localhost:{port}/yonetim");
+    } else {
+        println!("Yönetici sayfası kapalı. Açmak için .env dosyasına YONETICI_SIFRESI yaz.");
+    }
     axum::serve(
         dinleyici,
         app.into_make_service_with_connect_info::<SocketAddr>(),

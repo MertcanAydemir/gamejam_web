@@ -15,7 +15,7 @@
 <header class="hud px" id="hud">
   <div><span>OYUNCU</span><b id="h-ad">1</b></div>
   <div><span>COIN</span><b id="h-coin">×0</b></div>
-  <div class="h-dunya"><span>DÜNYA</span><b>1-1 KAYIT</b></div>
+  <div class="h-dunya"><span>DÜNYA</span><b class="yalniz-oyun">1-1 KAYIT</b><b class="yalniz-sonuc">1-2 SONUÇ</b></div>
   <div class="h-son"><span>BAŞVURUYA KALAN</span><b id="h-kalan">BELLİ DEĞİL</b></div>
 </header>
 <nav class="duraklar" id="duraklar" aria-label="Kayıt adımları"></nav>
@@ -27,16 +27,22 @@
     <button class="px ana" id="basla">OYUNA BAŞLA</button>
     <button class="px" id="form-ac">FORMU DOLDUR</button>
     <button class="px" id="duzenle-ac">KAYDIMI DÜZENLE</button>
+    <button class="px" id="arsiv-ac">GEÇMİŞ YILLAR</button>
   </div>
 </main>
+
+<section class="arsiv" id="arsiv" aria-labelledby="arsiv-baslik">
+  <header><h2 class="px" id="arsiv-baslik" tabindex="-1">GEÇMİŞ YILLAR</h2><button class="px" id="arsiv-kapat">GERİ DÖN</button></header>
+  <div id="arsiv-icerik"></div>
+</section>
 
 <div class="kontroller" id="kontroller">
   <div><button data-tus="sol" aria-label="Sola yürü">◀</button><button data-tus="sag" aria-label="Sağa yürü">▶</button></div>
   <div><button data-tus="asagi" id="asagi" aria-label="Boruya gir" hidden>▼</button><button data-tus="zipla" aria-label="Zıpla">▲</button></div>
 </div>
 <div class="alt px" id="alt">
-  <p class="tuslar"><span>OK TUŞLARI: YÜRÜ</span><span>SPACE: ZIPLA</span><span>AŞAĞI OK: BORUYA GİR</span></p>
-  <div><button id="ses" aria-pressed="false">SES KAPALI</button><button id="form-gec">FORMA GEÇ</button></div>
+  <p class="tuslar"><span>OK TUŞLARI: YÜRÜ</span><span>SPACE: ZIPLA</span><span class="yalniz-oyun">AŞAĞI OK: BORUYA GİR</span></p>
+  <div><button id="ses" aria-pressed="false">SES KAPALI</button><button id="form-gec" class="yalniz-oyun">FORMA GEÇ</button><button id="hemen" class="yalniz-sonuc">HEMEN GÖR</button></div>
 </div>
 
 <dialog id="pencere" aria-labelledby="p-baslik"><form id="p-form" novalidate></form></dialog>
