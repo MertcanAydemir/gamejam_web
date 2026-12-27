@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PLAYBAÜN Game Jam kaydı</title>
+<meta name="description" content="Bölümü oyna, blokları kır, bayrağa ulaş ve PLAYBAÜN Game Jam'e kaydol.">
+<meta name="theme-color" content="#2E2A6B">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-ekran="baslik">
+<canvas id="sahne" aria-hidden="true"></canvas>
+
+<header class="hud px" id="hud">
+  <div><span>OYUNCU</span><b id="h-ad">1</b></div>
+  <div><span>COIN</span><b id="h-coin">×0</b></div>
+  <div class="h-dunya"><span>DÜNYA</span><b>1-1 KAYIT</b></div>
+  <div class="h-son"><span>BAŞVURUYA KALAN</span><b id="h-kalan">BELLİ DEĞİL</b></div>
+</header>
+<nav class="duraklar" id="duraklar" aria-label="Kayıt adımları"></nav>
+
+<main class="baslik" id="baslik">
+  <h1 class="px" aria-label="PLAYBAÜN">PLAYBA<span class="u">U</span>N</h1>
+  <p id="tanitim">Game Jam'e kaydolmak için bölümü oyna: blokları kır, soruları cevapla, bayrağa ulaş.</p>
+  <div class="secenekler">
+    <button class="px ana" id="basla">OYUNA BAŞLA</button>
+    <button class="px" id="form-ac">FORMU DOLDUR</button>
+    <button class="px" id="duzenle-ac">KAYDIMI DÜZENLE</button>
+  </div>
+</main>
+
+<div class="kontroller" id="kontroller">
+  <div><button data-tus="sol" aria-label="Sola yürü">◀</button><button data-tus="sag" aria-label="Sağa yürü">▶</button></div>
+  <div><button data-tus="asagi" id="asagi" aria-label="Boruya gir" hidden>▼</button><button data-tus="zipla" aria-label="Zıpla">▲</button></div>
+</div>
+<div class="alt px" id="alt">
+  <p class="tuslar"><span>OK TUŞLARI: YÜRÜ</span><span>SPACE: ZIPLA</span><span>AŞAĞI OK: BORUYA GİR</span></p>
+  <div><button id="ses" aria-pressed="false">SES KAPALI</button><button id="form-gec">FORMA GEÇ</button></div>
+</div>
+
+<dialog id="pencere" aria-labelledby="p-baslik"><form id="p-form" novalidate></form></dialog>
+<p class="px bildirim" id="bildirim" role="status"></p>
+<noscript><p class="px bildirim" style="opacity:1">Kaydolmak için tarayıcında JavaScript açık olmalı.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
