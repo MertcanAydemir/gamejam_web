@@ -21,7 +21,7 @@
 <div id="panel" hidden>
   <header>
     <strong>PLAYBAÜN yönetimi</strong>
-    <nav><button id="s-basvuru" aria-pressed="true">Başvurular</button><button id="s-arsiv" aria-pressed="false">Geçmiş yıllar</button></nav>
+    <nav><button id="s-basvuru" aria-pressed="true">Başvurular</button><button id="s-ders" aria-pressed="false">Dersler</button><button id="s-foto" aria-pressed="false">Fotoğraflar</button><button id="s-arsiv" aria-pressed="false">Geçmiş yıllar</button></nav>
     <span><a href="/">Siteyi aç</a><button id="cikis">Çıkış yap</button></span>
   </header>
   <section id="basvurular">
@@ -38,7 +38,9 @@
     </div>
     <div class="iki"><div id="liste"></div><aside id="detay" aria-label="Seçilen başvuru"></aside></div>
   </section>
-  <section id="arsiv" hidden></section>
+  <section id="dersler" class="dar" hidden></section>
+  <section id="fotograflar" class="dar" hidden></section>
+  <section id="arsiv" class="dar" hidden></section>
 </div>
 <dialog id="onay"></dialog>
 <p id="bildirim" role="status"></p>

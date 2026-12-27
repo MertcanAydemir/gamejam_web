@@ -64,7 +64,7 @@ dt{color:var(--ikinci)}dd{margin:0;overflow-wrap:anywhere}
 #detay label{display:grid;gap:5px}
 .kapat{display:none}
 
-#arsiv{max-width:980px}
+.dar{max-width:980px}
 .arsiv-ust{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
 .yil{display:grid;grid-template-columns:90px minmax(0,1fr) auto;gap:8px 20px;align-items:start;padding:18px 0;border-top:2px solid var(--ink)}
 .yil>b{font-size:28px;line-height:1.1}
@@ -92,3 +92,12 @@ dialog h2{font-size:23px}
   .uc,.derece{grid-template-columns:1fr}
   .yil{grid-template-columns:1fr}
 }
+
+.kutu{display:flex;gap:10px;align-items:center;margin:0 0 16px;cursor:pointer}
+.kutu input{width:24px;min-height:24px;height:24px;flex:none;accent-color:var(--mor)}
+.arsiv-form p{margin:0}
+.fotolar{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
+.fotolar li{display:grid;gap:8px;align-content:start}
+.fotolar img{width:100%;aspect-ratio:3/2;object-fit:cover;border:2px solid var(--ink)}
+.foto-bilgi{display:grid;grid-template-columns:76px 1fr;gap:8px}
+@media (max-width:640px){header nav{flex-wrap:wrap}header button{padding:0 10px}}

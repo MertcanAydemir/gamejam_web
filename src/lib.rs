@@ -1,5 +1,7 @@
 pub mod db;
 pub mod dogrula;
+pub mod eposta;
+mod icerik;
 mod sinir;
 mod yonetim;
 
@@ -41,6 +43,8 @@ pub struct Ayar {
     pub limit: u32,
     /// Boşsa yönetici sayfası kapalıdır.
     pub yonetici_sifresi: Option<String>,
+    /// Boşsa e-posta gönderilmez.
+    pub eposta: Option<eposta::Eposta>,
     pub simdi: fn() -> OffsetDateTime,
 }
 
@@ -50,6 +54,8 @@ struct Durum {
     /// Veritabanındaki ayarın bellekteki kopyası
     aciklandi: AtomicBool,
     oturumlar: yonetim::Oturumlar,
+    /// Sonuç e-postaları şu an gidiyor mu
+    gonderiliyor: AtomicBool,
 }
 type Paylasilan = State<Arc<Durum>>;
 
@@ -84,6 +90,7 @@ pub fn uygulama(ayar: Ayar) -> rusqlite::Result<Router> {
         sinir: Sinir::yeni(ayar.limit),
         aciklandi: AtomicBool::new(ayar.db.aciklandi()?),
         oturumlar: yonetim::Oturumlar::yeni(),
+        gonderiliyor: AtomicBool::new(false),
         ayar,
     });
     let basvuru = Router::new()
@@ -95,6 +102,7 @@ pub fn uygulama(ayar: Ayar) -> rusqlite::Result<Router> {
     Ok(Router::new()
         .route("/api/jam", get(jam))
         .route("/api/arsiv", get(arsiv))
+        .merge(icerik::herkese_acik())
         .merge(basvuru)
         .merge(yonetim::yollar(&durum))
         .fallback(dosya)
@@ -341,7 +349,7 @@ async fn guvenlik(istek: Request, sonraki: Next) -> Response {
     for (ad, deger) in [
         (
             header::CONTENT_SECURITY_POLICY,
-            "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+            "default-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
         ),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::X_FRAME_OPTIONS, "SAMEORIGIN"),

@@ -6,10 +6,13 @@ Sunucu Rust ile yazıldı (Axum, Tokio, SQLite). Oyun, tarayıcıda çalışan s
 
 ## Ekranlar
 
+- **Harita:** Her bina bir bölüm. Ok tuşları ve Enter ile, fareyle ya da dokunarak gezilir.
 - **Kayıt (1-1):** Başvuru bölümü.
 - **Sonuç (1-2):** Sonuçlar açıklanınca başvuran kayıt koduyla girer, bloğa vurur; kabul edildiyse kalenin kapısı açılır ve katılıp katılmayacağını bildirir.
 - **Geçmiş yıllar:** Önceki yarışmaların kürsüsü.
-- **Yönetim (`/yonetim`):** Başvuruları değerlendirme, sonuçları toplu açıklama, geçmiş yarışmaları düzenleme, Excel'e aktarma.
+- **Dersler:** Online dersler sırayla. YouTube videoları site içinde açılır.
+- **Fotoğraflar:** Yıllara göre etkinlik ve ödül fotoğrafları.
+- **Yönetim (`/yonetim`):** Başvuruları değerlendirme, sonuçları toplu açıklama ve e-postayla haber verme, ders, fotoğraf ve geçmiş yarışma düzenleme, Excel'e aktarma.
 
 ## Çalıştırma
 
@@ -33,7 +36,10 @@ Yayın sürümü: `cargo build --release`. Çıkan `target/release/gamejam_web` 
 | `PORT` | Sunucu portu |
 | `SON_BASVURU` | Son başvuru anı, örneğin `2027-03-01T23:59:00+03:00`. Boşsa başvurular açık kalır. |
 | `YONETICI_SIFRESI` | `/yonetim` sayfasının şifresi, en az 10 karakter. Boşsa sayfa kapalıdır. |
-| `VERITABANI` | SQLite dosyasının yeri |
+| `SMTP_SUNUCU`, `SMTP_PORT`, `SMTP_KULLANICI`, `SMTP_SIFRE` | E-posta sunucusu. `SMTP_SUNUCU` boşsa e-posta gönderilmez. |
+| `EPOSTA_GONDEREN` | Gönderen, örneğin `'PLAYBAÜN <jam@ornek.com>'` |
+| `SITE_ADRESI` | E-postadaki bağlantıların başı |
+| `VERITABANI` | SQLite dosyasının yeri. Fotoğraflar da bu dosyada durur. |
 | `VEKIL_SAYISI` | Sitenin önündeki ters vekil sayısı |
 
 ## Dosyalar
@@ -42,11 +48,14 @@ Yayın sürümü: `cargo build --release`. Çıkan `target/release/gamejam_web` 
 | --- | --- |
 | `public/fields.js` | Sorular ve tarayıcıdaki anında kontroller |
 | `public/game.js` | Oyun dünyası, fizik ve çizim |
+| `public/harita.js` | İzometrik dünya haritası |
 | `public/app.js` | Pencereler, form ve sunucuyla konuşma |
 | `public/yonetim.*` | Yönetici sayfası |
 | `src/main.rs` | Ayarları okur, sunucuyu başlatır |
 | `src/lib.rs` | API, güvenlik başlıkları, site dosyaları |
 | `src/yonetim.rs` | Yönetici girişi, kararlar, sonuç açıklama, arşiv |
+| `src/eposta.rs` | Sonuç e-postaları |
+| `src/icerik.rs` | Dersler ve fotoğraflar |
 | `src/dogrula.rs` | Başvuru kuralları (son söz burada) |
 | `src/db.rs` | Veritabanı |
 | `src/sinir.rs` | IP başına istek sınırı |
@@ -61,6 +70,7 @@ Yayın sürümü: `cargo build --release`. Çıkan `target/release/gamejam_web` 
 | `PUT /api/basvurular/benim` | Aynı kodla kaydı günceller; süre dolunca kapanır |
 | `PUT /api/basvurular/benim/teyit` | Kabul edilen kişi katılımını bildirir |
 | `GET /api/arsiv` | Geçmiş yarışmalar |
+| `GET /api/dersler`, `GET /api/fotograflar`, `GET /fotograf/{id}` | Dersler ve fotoğraflar |
 | `/api/yonetim/...` | Yönetici işlemleri, giriş gerekir |
 
 Kararlar, yönetici sonuçları açıklayana kadar hiçbir cevapta yer almaz. Kayıt kodunun yalnızca SHA-256 özeti saklanır.

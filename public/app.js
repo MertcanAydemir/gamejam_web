@@ -1,6 +1,7 @@
 import { ALANLAR, DURAKLAR, dogrula } from './fields.js';
 import { el, iste } from './arac.js';
 import { oyunKur } from './game.js';
+import { haritaKur } from './harita.js';
 
 const $ = (id) => document.getElementById(id);
 const pencere = $('pencere'), form = $('p-form');
@@ -195,6 +196,16 @@ function formAc() {
   form.oninput = () => { if (form.elements.ad && form.elements.takim) { cevap = oku().veri; sakla(); } };
 }
 
+async function koduAc(girilen) {
+  const { tamam, veri } = await iste('GET', '/api/basvurular/benim', null, girilen);
+  if (!tamam) return veri.mesaj;
+  kod = girilen.toUpperCase(); jam.acik = veri.acik; cevap = veri.kayit;
+  gecilen = new Set(DURAKLAR.map((d) => d.id));
+  if (veri.sonuc) { jam.aciklandi = true; if (pencere.open) pencere.close(); sonucOyunu(veri); return ''; }
+  if (veri.acik) oyunaBasla();
+  yenile(); ozetAc();
+  return '';
+}
 function duzenleAc() {
   pencereAc({
     baslik: jam.aciklandi ? 'Sonucunu öğren' : 'Kaydını aç',
@@ -208,14 +219,9 @@ function duzenleAc() {
       const girilen = form.elements.kod.value.trim();
       if (!girilen) { $('genel-hata').textContent = 'Kayıt kodunu yaz.'; return; }
       const dugme = form.querySelector('.ana'); dugme.disabled = true;
-      const { tamam, veri } = await iste('GET', '/api/basvurular/benim', null, girilen);
+      const hata = await koduAc(girilen);
       dugme.disabled = false;
-      if (!tamam) { $('genel-hata').textContent = veri.mesaj; return; }
-      kod = girilen.toUpperCase(); jam.acik = veri.acik; cevap = veri.kayit;
-      gecilen = new Set(DURAKLAR.map((d) => d.id));
-      if (veri.sonuc) { jam.aciklandi = true; pencere.close(); return sonucOyunu(veri); }
-      if (veri.acik) oyunaBasla();
-      yenile(); ozetAc();
+      if (hata) $('genel-hata').textContent = hata;
     },
   });
 }
@@ -224,7 +230,7 @@ function duzenleAc() {
 let sonuc = null; // { karar, teyit }
 function sonucOyunu(v) {
   sonuc = { karar: v.sonuc, teyit: v.teyit };
-  document.body.dataset.ekran = 'sonuc';
+  ekran('sonuc');
   document.activeElement?.blur?.();
   coin = 0; oyun.yukle('sonuc'); oyun.tamamla(new Set()); oyun.baslikta(false); yenile(); oyun.surdur();
   bildir('BLOĞA ALTTAN ZIPLA, SONUCUNU ÖĞREN');
@@ -280,36 +286,110 @@ function robot(renk) {
   return s;
 }
 const oyunAdi = (d) => d.baglanti ? el('a', { href: d.baglanti, target: '_blank', rel: 'noopener noreferrer' }, d.oyun) : d.oyun;
-async function arsivAc() {
-  document.body.dataset.ekran = 'arsiv'; oyun.gizle(true);
-  const kutu = $('arsiv-icerik');
-  kutu.replaceChildren(el('p', {}, 'Yükleniyor'));
-  $('arsiv').querySelector('h2').focus();
-  const { tamam, veri } = await iste('GET', '/api/arsiv');
-  if (!tamam) return kutu.replaceChildren(el('p', { role: 'alert' }, veri.mesaj));
-  if (!veri.length) return kutu.replaceChildren(el('p', {}, 'Henüz yarışma eklenmedi. Geçmiş yılların kazananları burada kürsüye çıkacak.'));
+async function panoAc(baslik, yol, bos, ciz) {
+  ekran('pano'); oyun.gizle(true);
+  const kutu = $('pano-icerik');
+  $('pano-baslik').textContent = baslik; $('pano-baslik').focus();
+  kutu.replaceChildren(el('p', { class: 'bilgi' }, 'Yükleniyor'));
+  const { tamam, veri } = await iste('GET', yol);
+  if (!tamam) return kutu.replaceChildren(el('p', { class: 'bilgi', role: 'alert' }, veri.mesaj));
+  if (!veri.length) return kutu.replaceChildren(el('p', { class: 'bilgi' }, bos));
+  ciz(kutu, veri);
+}
+const secici = (liste, secili, etiket, sec) => el('div', { class: 'yillar', role: 'group', 'aria-label': etiket }, ...liste.map((v) => el('button', {
+  type: 'button', class: 'px', 'aria-pressed': String(v === secili),
+  onclick: () => { sec(v); $('pano-icerik').querySelector('[aria-pressed=true]').focus(); },
+}, typeof v === 'object' ? (liste.filter((z) => z.yil === v.yil).length > 1 ? `${v.yil} ${v.ad}` : String(v.yil)) : String(v))));
+
+const arsivAc = () => panoAc('GEÇMİŞ YILLAR', '/api/arsiv', 'Henüz yarışma eklenmedi. Geçmiş yılların kazananları burada kürsüye çıkacak.', (kutu, veri) => {
   const sec = (y) => kutu.replaceChildren(
-    el('div', { class: 'yillar', role: 'group', 'aria-label': 'Yarışma seç' }, ...veri.map((v) => el('button', {
-      type: 'button', class: 'px', 'aria-pressed': String(v === y),
-      onclick: () => { sec(v); kutu.querySelector('[aria-pressed=true]').focus(); },
-    }, veri.filter((z) => z.yil === v.yil).length > 1 ? `${v.yil} ${v.ad}` : String(v.yil)))),
+    secici(veri, y, 'Yarışma seç', sec),
     el('div', { class: 'yarisma' }, el('h3', {}, y.ad), y.tema ? el('p', {}, `Tema: ${y.tema}`) : null),
     y.dereceler.length > 3 ? el('ol', { class: 'digerleri', start: 4 }, ...y.dereceler.slice(3).map((d) => el('li', {}, el('b', {}, oyunAdi(d)), ` ${d.takim}`))) : null ?? '',
     el('ol', { class: 'kursu' }, ...y.dereceler.slice(0, 3).map((d, i) => el('li', { class: `k${i + 1}` },
       el('b', {}, oyunAdi(d)), el('span', {}, d.takim), robot(RENKLER[i]), el('i', { class: 'px', 'aria-hidden': 'true' }, String(i + 1))))));
   sec(veri[0]);
+});
+
+// ---- dersler ----
+const youtubeNo = (adres) => {
+  try {
+    const u = new URL(adres), ev = u.hostname.replace(/^(www|m)\./, '');
+    const no = ev === 'youtu.be' ? u.pathname.slice(1) : ev === 'youtube.com' ? u.searchParams.get('v') ?? u.pathname.match(/^\/(?:live|embed|shorts)\/([^/]+)/)?.[1] : null;
+    return /^[\w-]{11}$/.test(no ?? '') ? no : null;
+  } catch { return null; }
+};
+const derslerAc = () => panoAc('DERSLER', '/api/dersler', 'Henüz ders eklenmedi. Jam öncesi dersler burada sırayla açılacak.', (kutu, veri) => {
+  kutu.replaceChildren(el('ol', { class: 'dersler' }, ...veri.map((d, i) => {
+    const no = youtubeNo(d.baglanti), tarih = d.tarih && new Date(d.tarih), gelecek = tarih > Date.now();
+    const satir = el('li', {}, el('span', { class: 'px', 'aria-hidden': 'true' }, `2-${i + 1}`),
+      el('div', {}, el('h3', {}, d.baslik), d.aciklama ? el('p', {}, d.aciklama) : null,
+        tarih ? el('p', { class: 'tarih' }, `${gelecek ? 'Canlı: ' : 'Tarih: '}${tarih.toLocaleString('tr', { dateStyle: 'long', timeStyle: 'short' })}`) : null),
+      no && !gelecek
+        ? el('button', { type: 'button', class: 'px', onclick() {
+          this.replaceWith(el('a', { class: 'px', href: d.baglanti, target: '_blank', rel: 'noopener noreferrer' }, "YOUTUBE'DA AÇ"));
+          satir.append(el('iframe', { src: `https://www.youtube-nocookie.com/embed/${no}?autoplay=1`, title: d.baslik,
+            allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', referrerpolicy: 'strict-origin-when-cross-origin' }));
+        } }, 'DERSİ İZLE')
+        : el('a', { class: 'px', href: d.baglanti, target: '_blank', rel: 'noopener noreferrer' }, gelecek ? 'YAYIN BAĞLANTISI' : 'DERSİ AÇ'));
+    return satir;
+  })));
+});
+
+// ---- fotoğraflar ----
+const fotograflarAc = () => panoAc('FOTOĞRAFLAR', '/api/fotograflar', 'Henüz fotoğraf eklenmedi. Etkinlik ve ödül fotoğrafları burada sergilenecek.', (kutu, veri) => {
+  const yillar = [...new Set(veri.map((f) => f.yil))];
+  const sec = (yil) => {
+    const l = veri.filter((f) => f.yil === yil);
+    kutu.replaceChildren(secici(yillar, yil, 'Yıl seç', sec), el('ul', { class: 'fotolar' }, ...l.map((f, i) => {
+      const li = el('li', {}, el('button', { type: 'button', onclick: () => fotoAc(l, i) },
+        el('img', { src: `/fotograf/${f.id}`, alt: f.aciklama, width: f.en, height: f.boy, loading: 'lazy' })));
+      li.style.flexGrow = f.en / f.boy; li.style.flexBasis = `${(f.en / f.boy) * 220}px`;
+      return li;
+    })));
+  };
+  sec(yillar[0]);
+});
+function fotoAc(l, i) {
+  const f = l[i], d = $('foto');
+  const git = (k) => { fotoAc(l, (i + k + l.length) % l.length); };
+  d.replaceChildren(el('img', { src: `/fotograf/${f.id}`, alt: '', width: f.en, height: f.boy }), el('p', {}, f.aciklama),
+    el('div', {}, ...(l.length > 1 ? [el('button', { class: 'px', type: 'button', onclick: () => git(-1) }, 'ÖNCEKİ'), el('button', { class: 'px', type: 'button', onclick: () => git(1) }, 'SONRAKİ')] : []),
+      el('button', { class: 'px', type: 'button', onclick: () => d.close() }, 'KAPAT')));
+  d.onkeydown = (e) => { if (l.length > 1 && e.key === 'ArrowLeft') git(-1); if (l.length > 1 && e.key === 'ArrowRight') git(1); };
+  if (!d.open) d.showModal();
 }
+
+// ---- harita ----
+function bilgiAc(baslik, metin, dugme, is) {
+  pencereAc({ baslik, icerik: [el('p', {}, metin), altSatir(null, ana(dugme))], gonder: () => { pencere.close(); is(); } });
+}
+const harita = haritaKur($('harita'), $('binalar'), {
+  kayit: { ad: 'KAYIT' }, okul: { ad: 'DERSLER' }, muze: { ad: 'GEÇMİŞ YILLAR' }, galeri: { ad: 'FOTOĞRAFLAR' },
+  kale: { ad: 'SONUÇ', acik: () => jam.aciklandi },
+}, (id) => ({
+  kayit: () => jam.acik ? oyunaBasla()
+    : bilgiAc('Başvurular kapandı', jam.aciklandi ? 'Sonuçlar açıklandı. Kayıt kodunla kaleye girip sonucunu öğrenebilirsin.' : 'Değerlendirme sürüyor. Kayıt kodunla başvurunu görebilirsin.', jam.aciklandi ? 'SONUCUMU GÖR' : 'KAYDIMI GÖR', duzenleAc),
+  kale: () => jam.aciklandi ? duzenleAc()
+    : bilgiAc('Kalenin kapısı kapalı', 'Sonuçlar henüz açıklanmadı. Açıklanınca kayıt kodunla buradan gireceksin. Bu arada kaydına bakabilirsin.', jam.acik ? 'KAYDIMI DÜZENLE' : 'KAYDIMI GÖR', duzenleAc),
+  okul: derslerAc, muze: arsivAc, galeri: fotograflarAc,
+})[id]());
+function ekran(ad) {
+  document.body.dataset.ekran = ad;
+  harita.goster(ad === 'harita'); oyun.uyu(ad === 'harita');
+}
+function haritayaGit() { oyun.durdur(); oyun.gizle(false); ekran('harita'); }
 
 // ---- ekranlar ----
 function oyunaBasla() {
-  document.body.dataset.ekran = 'oyun';
+  ekran('oyun');
   document.activeElement?.blur?.();
   coin = 0; oyun.yukle('kayit'); oyun.baslikta(false); yenile(); oyun.surdur();
   if (!gecilen.size) bildir('SAĞA YÜRÜ, BLOKLARA ALTTAN ZIPLA');
 }
 function basaDon() {
   cevap = {}; gecilen = new Set(); kod = null; sonuc = null; coin = 0;
-  oyun.durdur(); oyun.yukle('kayit'); oyun.baslikta(true); document.body.dataset.ekran = 'baslik'; yenile();
+  oyun.durdur(); oyun.yukle('kayit'); oyun.baslikta(true); yenile(); ekran('harita');
 }
 function coinEkle(n) { coin += n; ses('coin'); $('h-coin').textContent = `×${coin}`; }
 function yenile() {
@@ -346,13 +426,13 @@ for (const d of document.querySelectorAll('[data-tus]')) {
   for (const o of ['pointerup', 'pointercancel', 'lostpointercapture']) d.addEventListener(o, () => bas(false));
   d.addEventListener('contextmenu', (e) => e.preventDefault());
 }
-$('basla').onclick = oyunaBasla;
+$('basla').onclick = haritayaGit;
+$('harita-don').onclick = $('pano-kapat').onclick = haritayaGit;
+$('harita-kapat').onclick = () => { oyun.yukle('kayit'); oyun.baslikta(true); ekran('baslik'); };
 $('form-ac').onclick = $('form-gec').onclick = formAc;
 $('duzenle-ac').onclick = duzenleAc;
-$('arsiv-ac').onclick = arsivAc;
-$('arsiv-kapat').onclick = () => { oyun.gizle(false); document.body.dataset.ekran = 'baslik'; $('arsiv-ac').focus(); };
 $('hemen').onclick = sonucAc;
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.dataset.ekran === 'arsiv') $('arsiv-kapat').click(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.dataset.ekran === 'pano' && !$('foto').open) haritayaGit(); });
 $('ses').onclick = (e) => {
   sesAcik = !sesAcik; e.currentTarget.setAttribute('aria-pressed', sesAcik);
   e.currentTarget.textContent = sesAcik ? 'SES AÇIK' : 'SES KAPALI'; e.currentTarget.blur(); ses('coin');
@@ -368,15 +448,21 @@ function sayac() {
   acikligiYansit();
 }
 function acikligiYansit() {
-  $('basla').hidden = $('form-ac').hidden = !jam.acik;
+  $('form-ac').hidden = !jam.acik;
   $('duzenle-ac').textContent = jam.aciklandi ? 'SONUCUMU GÖR' : jam.acik ? 'KAYDIMI DÜZENLE' : 'KAYDIMI GÖR';
-  $('duzenle-ac').classList.toggle('ana', !jam.acik);
-  if (jam.aciklandi) $('tanitim').textContent = 'Sonuçlar açıklandı. Kayıt kodunla son bölüme gir, kalenin kapısı sana açılacak mı gör.';
+  if (jam.aciklandi) $('tanitim').textContent = 'Sonuçlar açıklandı. Kayıt kodunla kaleye gir, kapısı sana açılacak mı gör.';
   else if (!jam.acik) $('tanitim').textContent = 'Game Jam başvuruları kapandı, değerlendirme sürüyor. Kayıt kodunla başvurunu görebilirsin.';
 }
 const ilk = await iste('GET', '/api/jam');
 if (ilk.tamam) {
   jam = ilk.veri; saatFarki = new Date(jam.sunucuSaati) - Date.now();
   acikligiYansit(); sayac(); setInterval(sayac, 1000);
+}
+// E-postadaki bağlantı: /#kod=ABCD-EFGH-JKLM. Kod adres çubuğunda kalmaz.
+const gelenKod = location.hash.match(/^#kod=([\w-]{12,20})$/)?.[1];
+if (gelenKod) {
+  history.replaceState(null, '', location.pathname);
+  const hata = await koduAc(gelenKod);
+  if (hata) bilgiAc('Bağlantı açılamadı', `${hata} Sana gönderilen son e-postadaki bağlantıyı dene.`, 'TAMAM', () => {});
 }
 if (location.hostname === 'localhost') window.__oyun = oyun; // tarayıcı testleri için

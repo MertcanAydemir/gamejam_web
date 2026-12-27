@@ -1,4 +1,9 @@
-use gamejam_web::{Ayar, db::Db, uygulama};
+use gamejam_web::{
+    Ayar,
+    db::Db,
+    eposta::{Eposta, EpostaAyari},
+    uygulama,
+};
 use std::{env, error::Error, fs, net::SocketAddr, path::PathBuf};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -39,6 +44,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
     {
         return Err("YONETICI_SIFRESI en az 10 karakter olmalı.".into());
     }
+    let smtp = oku("SMTP_SUNUCU", "");
+    let eposta = match smtp.is_empty() {
+        true => None,
+        false => Some(Eposta::yeni(EpostaAyari {
+            sunucu: &smtp,
+            port: oku("SMTP_PORT", "587")
+                .parse()
+                .map_err(|_| "SMTP_PORT bir sayı olmalı.")?,
+            kullanici: &oku("SMTP_KULLANICI", ""),
+            sifre: &oku("SMTP_SIFRE", ""),
+            gonderen: &oku("EPOSTA_GONDEREN", ""),
+            site: &oku("SITE_ADRESI", &format!("http://localhost:{port}")),
+        })?),
+    };
     let yonetim_acik = yonetici_sifresi.is_some();
 
     let app = uygulama(Ayar {
@@ -47,6 +66,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         vekil,
         limit: 60,
         yonetici_sifresi,
+        eposta,
         simdi: OffsetDateTime::now_utc,
     })?;
     let dinleyici = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;

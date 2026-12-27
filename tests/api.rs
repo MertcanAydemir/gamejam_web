@@ -18,6 +18,7 @@ fn site(limit: u32) -> Router {
         vekil: 0,
         limit,
         yonetici_sifresi: Some(SIFRE.into()),
+        eposta: None,
         simdi: OffsetDateTime::now_utc,
     })
     .unwrap()
@@ -177,6 +178,7 @@ async fn sure_dolunca_kapanir_okuma_acik_kalir() {
         vekil: 0,
         limit: 60,
         yonetici_sifresi: None,
+        eposta: None,
         son_basvuru: Some(OffsetDateTime::from_unix_timestamp(2_000).unwrap()),
         simdi: || OffsetDateTime::from_unix_timestamp(AN.load(Ordering::SeqCst)).unwrap(),
     })
@@ -301,6 +303,11 @@ async fn yonetim_girissiz_kapali() {
         ("POST", "arsiv"),
         ("PUT", "arsiv/1"),
         ("DELETE", "arsiv/1"),
+        ("POST", "eposta"),
+        ("POST", "dersler"),
+        ("DELETE", "dersler/1"),
+        ("POST", "fotograflar?yil=2024&aciklama=a"),
+        ("DELETE", "fotograflar/1"),
     ] {
         for cerez in ["", "playbaun_yonetim=", "playbaun_yonetim=abc"] {
             assert_eq!(
@@ -492,4 +499,97 @@ async fn arsiv_eklenir_duzenlenir_silinir() {
     );
     assert_eq!(yonet(&app, "DELETE", "arsiv/1", None, &c).await.0, 200);
     assert_eq!(iste(&app, "GET", "/api/arsiv", None, "").await.1, json!([]));
+}
+
+#[tokio::test]
+async fn dersler_ve_fotograflar() {
+    let app = site(60);
+    let c = giris(&app).await;
+    let ders = json!({ "sira": 1, "baslik": "Giriş", "baglanti": "https://ornek.com", "tarih": "2027-01-05T17:00:00Z" });
+    assert_eq!(
+        yonet(&app, "POST", "dersler", Some(ders.clone()), &c)
+            .await
+            .0,
+        200
+    );
+    for (ad, v) in [
+        ("baglanti", json!("javascript:alert(1)")),
+        ("baslik", json!(" ")),
+        ("tarih", json!("yarın")),
+        ("sira", json!(0)),
+    ] {
+        let mut kotu = ders.clone();
+        kotu[ad] = v;
+        assert_eq!(
+            yonet(&app, "POST", "dersler", Some(kotu), &c).await.0,
+            422,
+            "{ad}"
+        );
+    }
+    let mut yeni = ders;
+    yeni["baslik"] = "Motor seçimi".into();
+    assert_eq!(yonet(&app, "PUT", "dersler/1", Some(yeni), &c).await.0, 200);
+    let (_, liste) = iste(&app, "GET", "/api/dersler", None, "").await;
+    assert_eq!(
+        (liste.as_array().unwrap().len(), liste[0]["baslik"].as_str()),
+        (1, Some("Motor seçimi"))
+    );
+    assert_eq!(yonet(&app, "DELETE", "dersler/1", None, &c).await.0, 200);
+
+    let jpeg: &[u8] = &[
+        0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0, 20, 0, 30, 1, 1, 0x11, 0, 0xFF, 0xD9,
+    ];
+    for (adres, veri, durum) in [
+        (
+            "fotograflar?yil=2024&aciklama=%C3%96d%C3%BCl",
+            jpeg.to_vec(),
+            200,
+        ),
+        ("fotograflar?yil=2024&aciklama=", jpeg.to_vec(), 422),
+        (
+            "fotograflar?yil=2024&aciklama=a",
+            b"<script>alert(1)</script>".to_vec(),
+            422,
+        ),
+        ("fotograflar?yil=2024&aciklama=a", vec![0xFF; 5 << 20], 413),
+    ] {
+        let istek = Request::post(format!("/api/yonetim/{adres}"))
+            .header("cookie", &c)
+            .header("x-yonetim", "1")
+            .body(Body::from(veri))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(istek).await.unwrap().status(),
+            durum,
+            "{adres}"
+        );
+    }
+    assert_eq!(
+        iste(&app, "GET", "/api/fotograflar", None, "").await.1,
+        json!([{ "id": 1, "yil": 2024, "aciklama": "Ödül", "en": 30, "boy": 20 }])
+    );
+    let r = app
+        .clone()
+        .oneshot(Request::get("/fotograf/1").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            r.status().as_u16(),
+            r.headers()["content-type"].to_str().unwrap()
+        ),
+        (200, "image/jpeg")
+    );
+    assert_eq!(
+        yonet(&app, "DELETE", "fotograflar/1", None, &c).await.0,
+        200
+    );
+    assert_eq!(iste(&app, "GET", "/fotograf/1", None, "").await.0, 404);
+}
+
+#[tokio::test]
+async fn eposta_ayarsiz_gonderilmez() {
+    let app = site(60);
+    let c = giris(&app).await;
+    assert_eq!(yonet(&app, "POST", "eposta", None, &c).await.0, 422);
 }

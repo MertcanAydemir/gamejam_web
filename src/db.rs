@@ -53,6 +53,33 @@ fn yukselt(baglanti: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
+    if surum < 2 {
+        baglanti.execute_batch(
+            "BEGIN;
+             ALTER TABLE basvurular ADD COLUMN baglanti_ozeti TEXT NOT NULL DEFAULT '';
+             ALTER TABLE basvurular ADD COLUMN haber_karar TEXT NOT NULL DEFAULT '';
+             ALTER TABLE basvurular ADD COLUMN haber_hata TEXT NOT NULL DEFAULT '';
+             CREATE INDEX basvurular_baglanti ON basvurular(baglanti_ozeti);
+             CREATE TABLE dersler (
+               id INTEGER PRIMARY KEY,
+               sira INTEGER NOT NULL,
+               baslik TEXT NOT NULL,
+               aciklama TEXT NOT NULL DEFAULT '',
+               baglanti TEXT NOT NULL,
+               tarih TEXT NOT NULL DEFAULT ''
+             );
+             CREATE TABLE fotograflar (
+               id INTEGER PRIMARY KEY,
+               yil INTEGER NOT NULL,
+               aciklama TEXT NOT NULL,
+               en INTEGER NOT NULL,
+               boy INTEGER NOT NULL,
+               veri BLOB NOT NULL
+             );
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
     baglanti.execute_batch("PRAGMA foreign_keys = ON;")
 }
 
@@ -61,6 +88,23 @@ pub struct Kayit {
     pub basvuru: Basvuru,
     pub karar: String,
     pub teyit: String,
+}
+
+/// Sonucu e-postayla haber verilecek kişi
+pub struct Alici {
+    pub id: i64,
+    pub ad: String,
+    pub eposta: String,
+    pub karar: String,
+    pub baglanti_ozeti: String,
+}
+
+pub struct Ders {
+    pub sira: i64,
+    pub baslik: String,
+    pub aciklama: String,
+    pub baglanti: String,
+    pub tarih: String,
 }
 
 pub struct Yarisma {
@@ -144,7 +188,7 @@ impl Db {
 
     pub fn bul(&self, ozet: &str) -> Result<Option<Kayit>> {
         self.kilit()
-            .prepare_cached("SELECT * FROM basvurular WHERE kod_ozeti = ?1")?
+            .prepare_cached("SELECT * FROM basvurular WHERE kod_ozeti = ?1 OR baglanti_ozeti = ?1")?
             .query_row([ozet], |s| {
                 Ok(Kayit {
                     basvuru: basvuru_oku(s)?,
@@ -158,7 +202,7 @@ impl Db {
     /// Yalnızca kabul edilen başvuru teyit verebilir.
     pub fn teyit_et(&self, ozet: &str, teyit: &str) -> Result<bool> {
         Ok(self.kilit().execute(
-            "UPDATE basvurular SET teyit = ?2 WHERE kod_ozeti = ?1 AND karar = 'kabul'",
+            "UPDATE basvurular SET teyit = ?2 WHERE (kod_ozeti = ?1 OR baglanti_ozeti = ?1) AND karar = 'kabul'",
             [ozet, teyit],
         )? > 0)
     }
@@ -177,6 +221,8 @@ impl Db {
                 "karar": s.get::<_, String>("karar")?, "not": s.get::<_, String>("yonetici_notu")?,
                 "teyit": s.get::<_, String>("teyit")?, "olusturma": s.get::<_, String>("olusturma")?,
                 // Başvuran karardan sonra bilgilerini değiştirdiyse yönetici yeniden baksın
+                "haberVerildi": s.get::<_, String>("haber_karar")? == s.get::<_, String>("karar")?,
+                "haberHata": s.get::<_, String>("haber_hata")?,
                 "sonradanDegisti": !karar_zamani.is_empty() && guncelleme > karar_zamani,
             }))
         })?;
@@ -211,6 +257,128 @@ impl Db {
             "INSERT INTO ayarlar VALUES ('sonuclar_aciklandi', ?1) ON CONFLICT(ad) DO UPDATE SET deger = ?1",
             [if v { "1" } else { "0" }])?;
         Ok(())
+    }
+
+    // ---- e-posta ----
+
+    /// Bugünkü kararı henüz haber verilmemiş, `sonra` numarasından büyük ilk kişi
+    pub fn siradaki_alici(&self, sonra: i64) -> Result<Option<Alici>> {
+        self.kilit()
+            .query_row(
+                "SELECT id, ad, eposta, karar, baglanti_ozeti FROM basvurular
+             WHERE id > ?1 AND karar <> 'bekliyor' AND haber_karar <> karar ORDER BY id LIMIT 1",
+                [sonra],
+                |s| {
+                    Ok(Alici {
+                        id: s.get(0)?,
+                        ad: s.get(1)?,
+                        eposta: s.get(2)?,
+                        karar: s.get(3)?,
+                        baglanti_ozeti: s.get(4)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
+    pub fn baglanti_yaz(&self, id: i64, ozet: &str) -> Result<()> {
+        self.kilit().execute(
+            "UPDATE basvurular SET baglanti_ozeti = ?2 WHERE id = ?1",
+            params![id, ozet],
+        )?;
+        Ok(())
+    }
+
+    pub fn haber_yaz(&self, id: i64, karar: &str, hata: &str) -> Result<()> {
+        self.kilit().execute(
+            "UPDATE basvurular SET haber_hata = ?3, haber_karar = CASE WHEN ?3 = '' THEN ?2 ELSE haber_karar END WHERE id = ?1",
+            params![id, karar, hata])?;
+        Ok(())
+    }
+
+    // ---- dersler ----
+
+    pub fn dersler(&self) -> Result<Vec<Value>> {
+        let kilit = self.kilit();
+        let mut sorgu = kilit.prepare_cached(
+            "SELECT id, sira, baslik, aciklama, baglanti, tarih FROM dersler ORDER BY sira, id",
+        )?;
+        let satirlar = sorgu.query_map([], |s| {
+            Ok(json!({
+                "id": s.get::<_, i64>(0)?, "sira": s.get::<_, i64>(1)?, "baslik": s.get::<_, String>(2)?,
+                "aciklama": s.get::<_, String>(3)?, "baglanti": s.get::<_, String>(4)?, "tarih": s.get::<_, String>(5)?,
+            }))
+        })?;
+        satirlar.collect()
+    }
+
+    pub fn ders_yaz(&self, id: Option<i64>, d: &Ders) -> Result<bool> {
+        let kilit = self.kilit();
+        let alanlar = params![d.sira, d.baslik, d.aciklama, d.baglanti, d.tarih, id];
+        Ok(kilit.execute(if id.is_some() {
+            "UPDATE dersler SET sira = ?1, baslik = ?2, aciklama = ?3, baglanti = ?4, tarih = ?5 WHERE id = ?6"
+        } else {
+            "INSERT INTO dersler (sira, baslik, aciklama, baglanti, tarih, id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+        }, alanlar)? > 0)
+    }
+
+    pub fn ders_sil(&self, id: i64) -> Result<bool> {
+        Ok(self
+            .kilit()
+            .execute("DELETE FROM dersler WHERE id = ?1", [id])?
+            > 0)
+    }
+
+    // ---- fotoğraflar ----
+
+    pub fn fotograflar(&self) -> Result<Vec<Value>> {
+        let kilit = self.kilit();
+        let mut sorgu = kilit.prepare_cached(
+            "SELECT id, yil, aciklama, en, boy FROM fotograflar ORDER BY yil DESC, id",
+        )?;
+        let satirlar = sorgu.query_map([], |s| {
+            Ok(json!({
+                "id": s.get::<_, i64>(0)?, "yil": s.get::<_, i64>(1)?, "aciklama": s.get::<_, String>(2)?,
+                "en": s.get::<_, i64>(3)?, "boy": s.get::<_, i64>(4)?,
+            }))
+        })?;
+        satirlar.collect()
+    }
+
+    pub fn fotograf(&self, id: i64) -> Result<Option<Vec<u8>>> {
+        self.kilit()
+            .query_row("SELECT veri FROM fotograflar WHERE id = ?1", [id], |s| {
+                s.get(0)
+            })
+            .optional()
+    }
+
+    pub fn fotograf_ekle(
+        &self,
+        yil: i64,
+        aciklama: &str,
+        (en, boy): (u16, u16),
+        veri: &[u8],
+    ) -> Result<()> {
+        self.kilit().execute(
+            "INSERT INTO fotograflar (yil, aciklama, en, boy, veri) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![yil, aciklama, en, boy, veri],
+        )?;
+        Ok(())
+    }
+
+    pub fn fotograf_guncelle(&self, id: i64, yil: i64, aciklama: &str) -> Result<bool> {
+        Ok(self.kilit().execute(
+            "UPDATE fotograflar SET yil = ?2, aciklama = ?3 WHERE id = ?1",
+            params![id, yil, aciklama],
+        )? > 0)
+    }
+
+    pub fn fotograf_sil(&self, id: i64) -> Result<bool> {
+        Ok(self
+            .kilit()
+            .execute("DELETE FROM fotograflar WHERE id = ?1", [id])?
+            > 0)
     }
 
     // ---- geçmiş yarışmalar ----

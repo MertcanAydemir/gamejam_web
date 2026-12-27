@@ -11,6 +11,11 @@
 </head>
 <body data-ekran="baslik">
 <canvas id="sahne" aria-hidden="true"></canvas>
+<canvas id="harita" aria-hidden="true" hidden></canvas>
+<section class="harita" aria-label="Dünya haritası">
+  <header><h2 class="px">HARİTA</h2><button class="px" id="harita-kapat">BAŞA DÖN</button></header>
+  <div id="binalar"></div>
+</section>
 
 <header class="hud px" id="hud">
   <div><span>OYUNCU</span><b id="h-ad">1</b></div>
@@ -22,18 +27,17 @@
 
 <main class="baslik" id="baslik">
   <h1 class="px" aria-label="PLAYBAÜN">PLAYBA<span class="u">U</span>N</h1>
-  <p id="tanitim">Game Jam'e kaydolmak için bölümü oyna: blokları kır, soruları cevapla, bayrağa ulaş.</p>
+  <p id="tanitim">Haritada gez, Game Jam'e oynayarak kaydol, dersleri izle ve geçmiş yılların kazananlarını gör.</p>
   <div class="secenekler">
     <button class="px ana" id="basla">OYUNA BAŞLA</button>
     <button class="px" id="form-ac">FORMU DOLDUR</button>
     <button class="px" id="duzenle-ac">KAYDIMI DÜZENLE</button>
-    <button class="px" id="arsiv-ac">GEÇMİŞ YILLAR</button>
   </div>
 </main>
 
-<section class="arsiv" id="arsiv" aria-labelledby="arsiv-baslik">
-  <header><h2 class="px" id="arsiv-baslik" tabindex="-1">GEÇMİŞ YILLAR</h2><button class="px" id="arsiv-kapat">GERİ DÖN</button></header>
-  <div id="arsiv-icerik"></div>
+<section class="pano" aria-labelledby="pano-baslik">
+  <header><h2 class="px" id="pano-baslik" tabindex="-1"></h2><button class="px" id="pano-kapat">HARİTAYA DÖN</button></header>
+  <div id="pano-icerik"></div>
 </section>
 
 <div class="kontroller" id="kontroller">
@@ -42,10 +46,11 @@
 </div>
 <div class="alt px" id="alt">
   <p class="tuslar"><span>OK TUŞLARI: YÜRÜ</span><span>SPACE: ZIPLA</span><span class="yalniz-oyun">AŞAĞI OK: BORUYA GİR</span></p>
-  <div><button id="ses" aria-pressed="false">SES KAPALI</button><button id="form-gec" class="yalniz-oyun">FORMA GEÇ</button><button id="hemen" class="yalniz-sonuc">HEMEN GÖR</button></div>
+  <div><button id="ses" aria-pressed="false">SES KAPALI</button><button id="form-gec" class="yalniz-oyun">FORMA GEÇ</button><button id="hemen" class="yalniz-sonuc">HEMEN GÖR</button><button id="harita-don">HARİTA</button></div>
 </div>
 
 <dialog id="pencere" aria-labelledby="p-baslik"><form id="p-form" novalidate></form></dialog>
+<dialog id="foto" class="foto" aria-label="Fotoğraf"></dialog>
 <p class="px bildirim" id="bildirim" role="status"></p>
 <noscript><p class="px bildirim" style="opacity:1">Kaydolmak için tarayıcında JavaScript açık olmalı.</p></noscript>
 <script type="module" src="app.js"></script>

@@ -80,6 +80,8 @@ pub fn yollar(durum: &Arc<Durum>) -> Router<Arc<Durum>> {
             "/api/yonetim/arsiv/{id}",
             put(yarisma_guncelle).delete(yarisma_sil),
         )
+        .route("/api/yonetim/eposta", post(eposta_gonder))
+        .merge(crate::icerik::yonetici())
         .route("/api/yonetim/cikis", post(cikis))
         .layer(middleware::from_fn_with_state(
             durum.clone(),
@@ -168,16 +170,32 @@ async fn cikis(State(d): Paylasilan, basliklar: HeaderMap) -> Response {
 
 // ---- başvurular ----
 
-const BULUNAMADI: Hata = Hata::Mesaj(StatusCode::NOT_FOUND, "Kayıt bulunamadı. Sayfayı yenile.");
-fn hatali(mesaj: &'static str) -> Hata {
+pub(crate) const BULUNAMADI: Hata =
+    Hata::Mesaj(StatusCode::NOT_FOUND, "Kayıt bulunamadı. Sayfayı yenile.");
+pub(crate) fn hatali(mesaj: &'static str) -> Hata {
     Hata::Mesaj(StatusCode::UNPROCESSABLE_ENTITY, mesaj)
 }
 
 async fn basvurular(State(d): Paylasilan) -> Result<Json<Value>, Hata> {
     let liste = vt(&d, |db| db.hepsi()).await?;
-    Ok(Json(
-        json!({ "aciklandi": d.aciklandi(), "acik": d.acik(), "basvurular": liste }),
-    ))
+    Ok(Json(json!({ "aciklandi": d.aciklandi(), "acik": d.acik(),
+        "epostaAcik": d.ayar.eposta.is_some(),
+        "gonderiliyor": d.gonderiliyor.load(Ordering::SeqCst), "basvurular": liste })))
+}
+
+async fn eposta_gonder(State(d): Paylasilan) -> Result<Json<Value>, Hata> {
+    if d.ayar.eposta.is_none() {
+        return Err(hatali(
+            "E-posta ayarları eksik. .env dosyasındaki SMTP satırlarını doldur.",
+        ));
+    }
+    if !d.aciklandi() {
+        return Err(hatali("Önce sonuçları açıkla."));
+    }
+    if !crate::eposta::baslat(&d) {
+        return Err(Hata::Mesaj(StatusCode::CONFLICT, "Gönderim zaten sürüyor."));
+    }
+    Ok(Json(json!({ "tamam": true })))
 }
 
 async fn karar(

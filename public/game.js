@@ -20,7 +20,7 @@ const BOLUMLER = {
 };
 const KAPI_W = 104, KALE_W = 400;
 
-const KAHRAMAN = [
+export const KAHRAMAN = [
   [7, 0, 2, 2, '#FF5DA2'], [7, 2, 2, 1, '#F4F1FF'], [3, 3, 10, 7, '#F4F1FF'], [4, 4, 8, 5, '#1B1840'],
   [5, 5, 2, 2, '#3DDC84'], [9, 5, 2, 2, '#3DDC84'], [6, 8, 4, 1, '#3DDC84'], [4, 10, 8, 4, '#FF5DA2'],
   [1, 7, 3, 2, '#F4F1FF'], [12, 10, 3, 2, '#F4F1FF'],
@@ -41,7 +41,7 @@ export function oyunKur(canvas, duraklar, olay) {
   const o = { x: 480, y: ZEMIN - 60, w: 44, h: 60, vx: 0, vy: 0, yerde: true, yon: 1, sarsinti: 0, boruda: false };
   let ziplaIstek = 0;
   let B, bloklar, katilar, coinler, bocekler, parcalar = [];
-  let gizli = false, final = null; // final: { karar, t, bitince }
+  let uyku = false, gizli = false, final = null; // final: { karar, t, bitince }
 
   const yukle = (ad) => {
     B = BOLUMLER[ad];
@@ -264,6 +264,7 @@ export function oyunKur(canvas, duraklar, olay) {
   }
 
   function dongu(z) {
+    if (uyku) { onceki = z; requestAnimationFrame(dongu); return; }
     const dt = Math.min((z - onceki) / 1000, 0.1); onceki = z; artik += dt;
     while (artik >= ADIM) {
       adim(ADIM); artik -= ADIM;
@@ -287,6 +288,8 @@ export function oyunKur(canvas, duraklar, olay) {
   return {
     yukle, durdur,
     gizle(v) { gizli = v; },
+    // Harita açıkken sahne çizilmez.
+    uyu(v) { uyku = v; },
     // Kararı sahnede oynatır, bitince haber verir.
     finaliOynat(karar, bitince) { birak(); final = { karar, t: 0, bitince }; calisiyor = true; if (karar === 'kabul') kutlama = 5; },
     // Başlık ekranında bloklar düğmelerin arkasında kalmasın diye çizilmez.
