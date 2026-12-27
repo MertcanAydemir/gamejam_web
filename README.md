@@ -2,17 +2,22 @@
 
 Game Jam kayıt sitesi. Başvuru, tarayıcıda oynanan bir platform oyunu bölümü olarak yapılır: her `?` bloğu bir soru sorar, boru takım kodunu alır, bayrak kaydı tamamlar. Oynamak istemeyenler aynı bilgileri düz formla girebilir.
 
+Sunucu Rust ile yazıldı (Axum, Tokio, SQLite). Oyun, tarayıcıda çalışan sade JavaScript'tir; Node.js ve derleme adımı gerekmez.
+
 ## Çalıştırma
 
-Node.js 22.13 veya üstü gerekir.
+[Rust](https://rustup.rs) gerekir. Windows'ta kurulum sırasında istenen Visual Studio C++ Build Tools da kurulmalı.
 
 ```bash
-npm install
 cp .env.example .env
-npm run dev
+cargo run
 ```
 
-Site `http://localhost:3000` adresinde açılır. Testler: `npm test`
+Site `http://localhost:3000` adresinde açılır. Geliştirirken `public/` diskten okunur; oradaki değişiklik için sayfayı yenilemek yeter.
+
+Testler: `cargo test`
+
+Yayın sürümü: `cargo build --release`. Çıkan `target/release/gamejam_web` tek başına yeter, site dosyaları içine gömülüdür.
 
 ## Ayarlar (`.env`)
 
@@ -27,11 +32,14 @@ Site `http://localhost:3000` adresinde açılır. Testler: `npm test`
 
 | Dosya | Görevi |
 | --- | --- |
-| `public/fields.js` | Sorular ve doğrulama kuralları. Hem tarayıcı hem sunucu kullanır. |
+| `public/fields.js` | Sorular ve tarayıcıdaki anında kontroller |
 | `public/game.js` | Oyun dünyası, fizik ve çizim |
 | `public/app.js` | Pencereler, form ve sunucuyla konuşma |
-| `server/app.js` | API ve güvenlik ayarları |
-| `server/db.js` | Veritabanı |
+| `src/main.rs` | Ayarları okur, sunucuyu başlatır |
+| `src/lib.rs` | API, güvenlik başlıkları, site dosyaları |
+| `src/dogrula.rs` | Başvuru kuralları (son söz burada) |
+| `src/db.rs` | Veritabanı |
+| `src/sinir.rs` | IP başına istek sınırı |
 
 ## API
 

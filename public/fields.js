@@ -1,4 +1,4 @@
-// Alanların tek tanımı: hem oyun, hem klasik form, hem sunucu bunu kullanır.
+// Sorular ve anında geri bildirim. Kuralları değiştirirsen src/dogrula.rs dosyasını da değiştir.
 export const SINIFLAR = ['Hazırlık', '1. sınıf', '2. sınıf', '3. sınıf', '4. sınıf', 'Yüksek lisans'];
 export const ROLLER = ['Programcı', 'Çizer', 'Ses ve müzik', 'Oyun tasarımcısı'];
 

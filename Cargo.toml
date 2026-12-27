@@ -1,0 +1,26 @@
+[package]
+name = "gamejam_web"
+version = "0.2.0"
+edition = "2024"
+description = "PLAYBAÜN: oyun gibi oynanan Game Jam kayıt sitesi"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+dotenvy = "0.15"
+mime_guess = "2"
+rand = "0.10"
+rusqlite = { version = "0.44", features = ["bundled"] }
+rust-embed = "8"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
